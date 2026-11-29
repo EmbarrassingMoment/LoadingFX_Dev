@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="Docs/images/header.webp" alt="LoadingFX – Spinners + loading bars" width="100%">
+</p>
+
 # LoadingFX
 
 [![Unreal Engine](https://img.shields.io/badge/Unreal%20Engine-5.5%20--%205.8-black?style=flat&logo=unrealengine&logoColor=white)](https://www.unrealengine.com/)
