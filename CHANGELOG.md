@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-02
+
 ### Added
 
 - `M_LoadingHeartbeat`: a heart monitor. A bright dot draws an ECG trace from left to right, and the trace fades out behind it; past the right end the dot starts again at the left while the old trace is still fading. `HalfWidth` and `HalfHeight` set its size, `TrailFraction` how long the trace stays.
