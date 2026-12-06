@@ -243,6 +243,9 @@ namespace LoadingFXProto
 		{ TEXT("/LoadingFX/Materials/M_LoadingHeartbeat.M_LoadingHeartbeat"), TEXT("Heartbeat (RealTime)") },
 		{ TEXT("/LoadingFX/Materials/M_LoadingRadar.M_LoadingRadar"), TEXT("Radar (RealTime)") },
 		{ TEXT("/LoadingFX/Materials/M_LoadingDotWave.M_LoadingDotWave"), TEXT("DotWave (RealTime)") },
+		{ TEXT("/LoadingFX/Materials/M_LoadingRoll.M_LoadingRoll"), TEXT("Roll (RealTime)") },
+		{ TEXT("/LoadingFX/Materials/M_LoadingHoneycomb.M_LoadingHoneycomb"), TEXT("Honeycomb (RealTime)") },
+		{ TEXT("/LoadingFX/Materials/M_LoadingRingFill.M_LoadingRingFill"), TEXT("RingFill (RealTime, Progress 0.65)") },
 	};
 
 	/** The bar materials span the widget, so the showcase and the progress bar test draw them wide. */
@@ -554,7 +557,7 @@ namespace LoadingFXProto
 
 	static FAutoConsoleCommandWithWorldAndArgs ProgressBarCommand(
 		TEXT("LFXProto.ProgressBar"),
-		TEXT("Verification prototype: show ULoadingFXProgressBar widgets (loader-driven, smoothing, hairline values, tint, bar materials). Args: [shot] [quit]"),
+		TEXT("Verification prototype: show ULoadingFXProgressBar widgets (loader-driven, smoothing, hairline values, tint, bar materials, ring). Args: [shot] [quit]"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
 			if (ULoadingFXProtoSubsystem* Subsystem = FindSubsystem(World))
@@ -1224,6 +1227,24 @@ void ULoadingFXProtoSubsystem::RunProgressBarTest(bool bTakeScreenshot, bool bQu
 		AddSpinner(Row, TEXT("/LoadingFX/Materials/M_LoadingBarSlide.M_LoadingBarSlide"));
 		AddSpinner(Row, TEXT("/LoadingFX/Materials/M_LoadingBarStripes.M_LoadingBarStripes"));
 	});
+	// 9. The ring in the progress bar widget: driven by the same load as bar 1, then fixed values (the hairline fade at
+	// 0.003, the closing gap at 0.999, the percentage 0 / 0 / 50 / 99 / 100).
+	TWeakObjectPtr<ULoadingFXProgressBar> RingLoaderBar;
+	AddRow(TEXT("9. Material = M_LoadingRingFill at 96x96: loader-driven like 1, then Progress 0 / 0.003 / 0.5 / 0.999 / 1"), [&](SHorizontalBox& Row)
+	{
+		UMaterialInterface* Ring = LoadObject<UMaterialInterface>(nullptr, TEXT("/LoadingFX/Materials/M_LoadingRingFill.M_LoadingRingFill"));
+		RingLoaderBar = AddBar(Row, [Ring](ULoadingFXProgressBar* Bar) { Bar->SetMaterial(Ring); Bar->SetSize(FVector2D(96.0, 96.0)); });
+		for (const float Value : { 0.0f, 0.003f, 0.5f, 0.999f, 1.0f })
+		{
+			AddBar(Row, [Ring, Value](ULoadingFXProgressBar* Bar)
+			{
+				Bar->SetMaterial(Ring);
+				Bar->SetSize(FVector2D(96.0, 96.0));
+				Bar->SetSmoothingTime(0.0f);
+				Bar->SetProgress(Value);
+			});
+		}
+	});
 
 	ProgressBarRoot = SNew(SBox)
 		.HAlign(HAlign_Center)
@@ -1256,11 +1277,15 @@ void ULoadingFXProtoSubsystem::RunProgressBarTest(bool bTakeScreenshot, bool bQu
 				UE_LOG(LogLoadingFXProto, Display, TEXT("%s 1: load completed after %.2f s, %d asset(s); displayed progress %.2f (reaches 1 within SmoothingTime)"),
 					Tag, FPlatformTime::Seconds() - StartSeconds, LoadedAssets.Num(), LoaderBar.IsValid() ? LoaderBar->GetDisplayedProgress() : -1.0f);
 			}),
-			FLoadingFXLoadProgressChanged::CreateWeakLambda(this, [LoaderBar, StartSeconds](FLoadingFXLoadHandle, float Progress)
+			FLoadingFXLoadProgressChanged::CreateWeakLambda(this, [LoaderBar, RingLoaderBar, StartSeconds](FLoadingFXLoadHandle, float Progress)
 			{
 				if (LoaderBar.IsValid())
 				{
 					LoaderBar->SetProgress(Progress);
+				}
+				if (RingLoaderBar.IsValid())
+				{
+					RingLoaderBar->SetProgress(Progress);
 				}
 				UE_LOG(LogLoadingFXProto, Display, TEXT("%s 1: progress %.2f at %.2f s -> Set Progress"), Tag, Progress, FPlatformTime::Seconds() - StartSeconds);
 			}));

@@ -18,11 +18,11 @@ LoadingFX は Unreal Engine 5 向けのローディング表示プラグイン�
 
 ## 特徴
 
-- **スピナー 21 種とローディングバー 3 種**。すべてテクスチャを使わないプロシージャル（SDF）マテリアルで、どんな大きさでもにじみません。色や速さは共通のパラメータ（`PrimaryColor`、`Speed`、`Thickness` など）で揃えて変えられます。
+- **スピナー 23 種、ローディングバー 3 種、プログレスリング 1 種**。すべてテクスチャを使わないプロシージャル（SDF）マテリアルで、どんな大きさでもにじみません。色や速さは共通のパラメータ（`PrimaryColor`、`Speed`、`Thickness` など）で揃えて変えられます。
 - **ローディングアイコン Subsystem**: Blueprint / C++ から `Acquire` / `Release` で表示・非表示。表示要求は参照カウントで管理するので、複数のシステムが同時に要求しても安全です。要求にオーナーを付けておけば、そのオブジェクトが破棄されたときに自動で解除されます。マップ遷移をまたいでも消えません。
 - **ブロッキングロード中も回り続ける**: `OpenLevel` や同期ロードでゲームスレッドが止まっている間は、エンジンの MoviePlayer を通してアイコンを描画するので、アニメーションが止まりません。
 - **表示までの遅延と最低表示時間**: 短いロードでは何も出さず、遅延を少し越えただけのロードでもチラつきません。
-- **UMG ウィジェット**: *LoadingFX Spinner* は好きなマテリアルを自分のウィジェットに置けます。*LoadingFX Progress Bar* はバーのマテリアルを `Progress` の値まで、なめらかに塗ります。
+- **UMG ウィジェット**: *LoadingFX Spinner* は好きなマテリアルを自分のウィジェットに置けます。*LoadingFX Progress Bar* はバーやリングのマテリアルを `Progress` の値まで、なめらかに塗ります。
 - **アセットローダー**: 進捗とキャンセル付きの非同期ロード、同期ロード、ハンドルとオーナーによる保持。どのロードにも「読み込み中はローディングアイコンを出す」指定ができます。
 - **Blueprint のみのプロジェクトでも C++ プロジェクトでも**使えます。
 
@@ -111,6 +111,8 @@ Icon->Release(Handle);
 | `M_LoadingHeartbeat` | <img src="Docs/images/materials/M_LoadingHeartbeat.gif" width="80" height="80" alt="M_LoadingHeartbeat"><br>心電図モニター。明るい点が波形を左から右へ描き、描いた波形は後ろで薄れて消える。 |
 | `M_LoadingRadar` | <img src="Docs/images/materials/M_LoadingRadar.gif" width="80" height="80" alt="M_LoadingRadar"><br>レーダー画面。針が扇形の残像を引いて回り、針が通ると点が光る。 |
 | `M_LoadingDotWave` | <img src="Docs/images/materials/M_LoadingDotWave.gif" width="80" height="80" alt="M_LoadingDotWave"><br>横に並んだ点が左から右へ進む波に乗って上下し、山にある点ほど明るい。 |
+| `M_LoadingRoll` | <img src="Docs/images/materials/M_LoadingRoll.gif" width="80" height="80" alt="M_LoadingRoll"><br>角の丸い箱が角を支点に右へ転がり、着地でつぶれる。足元の破線の床は逆向きに流れる。 |
+| `M_LoadingHoneycomb` | <img src="Docs/images/materials/M_LoadingHoneycomb.gif" width="80" height="80" alt="M_LoadingHoneycomb"><br>7 つの六角形が少し行き過ぎて弾むように 1 つずつ現れ（上から時計回り、最後に中央）、同じ順に縮んで消える。 |
 
 ### パラメータ
 
@@ -134,7 +136,13 @@ Icon->Release(Handle);
 | `M_LoadingBarStripes` | <img src="Docs/images/materials/M_LoadingBarStripes.gif" width="160" height="40" alt="M_LoadingBarStripes"><br>不定。斜めの縞が右へ流れる（`Period`、`Duty`）。 |
 | `M_LoadingBarFill` | <img src="Docs/images/materials/M_LoadingBarFill.gif" width="160" height="40" alt="M_LoadingBarFill"><br>進捗あり。`Progress` パラメータ（0〜1）まで塗る。塗った部分を光沢が掃くので、粗い進捗の段差でも動きが見えます（`SheenWidth`、`SheenStrength`。光沢は `PrimaryColor` に色を付けたときに見えます）。 |
 
-不定バーはローディングアイコンにも使えます（*Icon Size* を横長に）。進捗ありのバーは **LoadingFX Progress Bar** ウィジェット用です。既定で `M_LoadingBarFill`（`Progress` パラメータを持つマテリアルなら何でも可）を描き、`Set Progress` で塗りが動きます。増えるときは `SmoothingTime`（0.25 秒）かけてなめらかに、減るときは即座に反映されるので、次のロードのためにリセットしても逆向きに動きません。
+プログレスリングは、進捗ありのマテリアルをスピナーの形にしたものです。スピナーと同じく正方形に置きます。
+
+| マテリアル | 見た目 |
+|---|---|
+| `M_LoadingRingFill` | <img src="Docs/images/materials/M_LoadingRingFill.gif" width="80" height="80" alt="M_LoadingRingFill"><br>進捗あり。リングが `Progress` パラメータまで時計回りに塗られ、中央にパーセントを表示する。光沢はバーと同じ。数字は切り捨てなので、100 % になるのはロードが終わったときだけです（`PercentSize`。`PercentOpacity` を 0 にすると数字が消えます）。 |
+
+不定バーはローディングアイコンにも使えます（*Icon Size* を横長に）。進捗ありのマテリアルは **LoadingFX Progress Bar** ウィジェット用です。既定で `M_LoadingBarFill`（`Progress` パラメータを持つマテリアルなら何でも可。`M_LoadingRingFill` なら *Size* を正方形に）を描き、`Set Progress` で塗りが動きます。増えるときは `SmoothingTime`（0.25 秒）かけてなめらかに、減るときは即座に反映されるので、次のロードのためにリセットしても逆向きに動きません。
 
 アセットローダーとつなぐなら、*Load Assets Async* → *On Progress* → バーの *Set Progress*。配線はこれだけです。
 
@@ -205,7 +213,7 @@ Loader->LoadAssetsSync(Paths, TEXT("Portrait"), this, false, Loaded);
 **Blueprint サンプル（`Content/Sample`）。** レベル 2 つで、処理はすべて Blueprint です。エディタを開くと `L_LFXSample_Hub` が開きます。*Standalone Game* で再生してください（エディタのビューポート内では MoviePlayer が使えないので、レベルの読み込み中はアイコンが止まります）。
 
 - `L_LFXSample_Hub`: *Loading Icon* ページでは、アイコンを 0.3 秒・0.8 秒・3 秒のあいだ要求し、実際に表示された時刻と消えた時刻をログに出します。表示遅延と最低表示時間の働きが見られます。同じページの *2 s blocking work* ボタンは、アイコンを要求してから *Begin Blocking Section* と *End Blocking Section* のあいだでゲームスレッドを 2 秒止めます（*Load Asset Blocking* ノードやほかのプラグインの同期ロードの代わりに debug hitch を使っています）。そのあいだもアイコンはローディング画面で回り続けます。*Asset Loader* ページでは、同梱のマテリアルを *Load Assets Async* で読み込んで *LoadingFX Progress Bar* に進捗を出します（Cancel と Release 付き）。*Open the Gallery level* はアイコンを要求して Gallery を開きます。要求の Owner は PlayerController なので、遷移で自動的に解除されます。
-- `L_LFXSample_Gallery`: 重いレベルを模して、レベルの読み込み中にゲームスレッドを 2 秒止めます（その間もロード画面でアイコンが回ります）。続いて *Show Loading Icon* 付きの *Load Assets Async* で自分のマテリアルを読み込み、24 種すべてを *LoadingFX Spinner* で並べます。1 つ選ぶと、*Get Dynamic Material* で `PrimaryColor` と `Speed` を変えられます。
+- `L_LFXSample_Gallery`: 重いレベルを模して、レベルの読み込み中にゲームスレッドを 2 秒止めます（その間もロード画面でアイコンが回ります）。続いて *Show Loading Icon* 付きの *Load Assets Async* で自分のマテリアルを読み込み、27 種すべてを *LoadingFX Spinner* で並べます。1 つ選ぶと、*Get Dynamic Material* で `PrimaryColor` と `Speed` を変えられます。
 
 **コンソールコマンド（プロトタイプ）。** `Source/LoadingFX_Dev/Prototype` の `LFXProto.*` コマンドで、全マテリアルの表示とプラグインの動作確認ができます。エディタの外でプロジェクトを起動し、コマンドを渡します。
 
@@ -279,7 +287,7 @@ Do not edit assets inside the plugin folder; make material instances in the proj
 
 ## 謝辞
 
-スピナーの形状は [Inigo Quilez](https://iquilezles.org/) 氏が MIT ライセンスで公開しているコードをもとにしています。[`sdArc`、`sdPie`、`sdSegment`](https://iquilezles.org/articles/distfunctions2d/)、2D で使っている [`sdRoundBox` と `sdEllipsoid` の下限距離](https://iquilezles.org/articles/distfunctions/)、Gooey / Chase の点を溶け合わせる [多項式 smooth minimum](https://iquilezles.org/articles/smin/) です。元のコードとライセンスは、関数ごとに使っているアセットの一覧と一緒にプラグインの `Source/ThirdParty/InigoQuilez` に入っています。
+スピナーの形状は [Inigo Quilez](https://iquilezles.org/) 氏が MIT ライセンスで公開しているコードをもとにしています。[`sdArc`、`sdPie`、`sdSegment`、`sdHexagon`](https://iquilezles.org/articles/distfunctions2d/)、2D で使っている [`sdRoundBox` と `sdEllipsoid` の下限距離](https://iquilezles.org/articles/distfunctions/)、Gooey / Chase の点を溶け合わせる [多項式 smooth minimum](https://iquilezles.org/articles/smin/) です。元のコードとライセンスは、関数ごとに使っているアセットの一覧と一緒にプラグインの `Source/ThirdParty/InigoQuilez` に入っています。
 
 ## ライセンス
 

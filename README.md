@@ -18,11 +18,11 @@ LoadingFX is a loading indicator plugin for Unreal Engine 5: a library of proced
 
 ## Features
 
-- **21 spinners and 3 loading bars**, all procedural (SDF) materials with no textures. They stay sharp at any size, and every one is tinted and timed by the same parameters (`PrimaryColor`, `Speed`, `Thickness`, ...).
+- **23 spinners, 3 loading bars and a progress ring**, all procedural (SDF) materials with no textures. They stay sharp at any size, and every one is tinted and timed by the same parameters (`PrimaryColor`, `Speed`, `Thickness`, ...).
 - **Loading icon subsystem**: `Acquire` / `Release` from Blueprint or C++. Requests are reference counted, so several systems can ask for the icon at the same time; a request can be tied to an owner object and released automatically when that object is destroyed. The icon survives map travel.
 - **Keeps spinning during blocking loads**: while the game thread is blocked (`OpenLevel`, a synchronous load), the icon is rendered through the engine's MoviePlayer, so it keeps animating.
 - **Show delay and minimum display time**, so a short load shows nothing at all and a load that just crossed the delay does not flicker.
-- **UMG widgets**: *LoadingFX Spinner* draws any of the materials in your own widgets; *LoadingFX Progress Bar* fills a bar material to a `Progress` value, smoothed.
+- **UMG widgets**: *LoadingFX Spinner* draws any of the materials in your own widgets; *LoadingFX Progress Bar* fills a bar or ring material to a `Progress` value, smoothed.
 - **Asset loader**: asynchronous loading with progress and cancel, synchronous loading, and handle + owner retention. Any load can show the loading icon while it runs.
 - Works in **Blueprint-only and C++ projects**.
 
@@ -111,6 +111,8 @@ They keep their look at any aspect ratio (the shape stays round and centered in 
 | `M_LoadingHeartbeat` | <img src="Docs/images/materials/M_LoadingHeartbeat.gif" width="80" height="80" alt="M_LoadingHeartbeat"><br>A heart monitor: a bright dot draws an ECG trace from left to right, and the trace fades out behind it. |
 | `M_LoadingRadar` | <img src="Docs/images/materials/M_LoadingRadar.gif" width="80" height="80" alt="M_LoadingRadar"><br>A radar screen: a sweep turns with a fading wedge behind it, and blips light up as it passes over them. |
 | `M_LoadingDotWave` | <img src="Docs/images/materials/M_LoadingDotWave.gif" width="80" height="80" alt="M_LoadingDotWave"><br>A row of dots riding a wave from left to right, brighter at the crest. |
+| `M_LoadingRoll` | <img src="Docs/images/materials/M_LoadingRoll.gif" width="80" height="80" alt="M_LoadingRoll"><br>A rounded box that tips over its corner and rolls to the right, squashing as it lands, along a dashed floor that scrolls the other way. |
+| `M_LoadingHoneycomb` | <img src="Docs/images/materials/M_LoadingHoneycomb.gif" width="80" height="80" alt="M_LoadingHoneycomb"><br>Seven hexagons that pop in one by one with a little overshoot (clockwise from the top, the center last), then shrink away in the same order. |
 
 ### Parameters
 
@@ -134,7 +136,13 @@ The bars span the widget they are drawn in: a horizontal pill inset the same amo
 | `M_LoadingBarStripes` | <img src="Docs/images/materials/M_LoadingBarStripes.gif" width="160" height="40" alt="M_LoadingBarStripes"><br>Indeterminate. Diagonal stripes running right (`Period`, `Duty`). |
 | `M_LoadingBarFill` | <img src="Docs/images/materials/M_LoadingBarFill.gif" width="160" height="40" alt="M_LoadingBarFill"><br>Determinate. Fills to its `Progress` parameter (0 to 1), with a sheen sweeping over the filled part so coarse progress steps still show motion (`SheenWidth`, `SheenStrength`; the sheen is visible on a colored `PrimaryColor`). |
 
-The indeterminate bars work as the loading icon too (set a wide *Icon Size*). The determinate one is for the **LoadingFX Progress Bar** widget: it draws `M_LoadingBarFill` by default (or any material with a `Progress` parameter), and `Set Progress` moves the fill. An increase is smoothed over `SmoothingTime` (0.25 s); a decrease is applied at once, so a bar reset for the next load never runs backwards.
+The progress ring is the determinate material in spinner form, square like the spinners:
+
+| Material | Look |
+|---|---|
+| `M_LoadingRingFill` | <img src="Docs/images/materials/M_LoadingRingFill.gif" width="80" height="80" alt="M_LoadingRingFill"><br>Determinate. A ring that fills clockwise to its `Progress` parameter, with the percentage in its middle and the same sheen as the bar. The number is rounded down, so it reads 100 % only once the load is done (`PercentSize`; `PercentOpacity` 0 hides it). |
+
+The indeterminate bars work as the loading icon too (set a wide *Icon Size*). The determinate materials are for the **LoadingFX Progress Bar** widget: it draws `M_LoadingBarFill` by default (or any material with a `Progress` parameter; give it a square *Size* for `M_LoadingRingFill`), and `Set Progress` moves the fill. An increase is smoothed over `SmoothingTime` (0.25 s); a decrease is applied at once, so a bar reset for the next load never runs backwards.
 
 To drive it from the asset loader: *Load Assets Async* → *On Progress* → *Set Progress* on the bar. That is the whole wiring.
 
@@ -205,7 +213,7 @@ This repository is the development project; open `LoadingFX_Dev.uproject` with U
 **Blueprint sample (`Content/Sample`).** Two levels, all logic in Blueprint; the editor opens `L_LFXSample_Hub`. Play it with *Standalone Game*: in the editor viewport MoviePlayer is unavailable, so the icon freezes while a level loads.
 
 - `L_LFXSample_Hub`: the *Loading Icon* page requests the icon for 0.3 s, 0.8 s or 3 s and logs when it really appears and hides, so the show delay and the minimum display time can be seen at work. Its *2 s blocking work* button acquires the icon and blocks the game thread for 2 s between *Begin Blocking Section* and *End Blocking Section* (a debug hitch stands in for a *Load Asset Blocking* node or another plugin's synchronous load), so the icon keeps turning on the loading screen. The *Asset Loader* page loads the bundled materials with *Load Assets Async* into a *LoadingFX Progress Bar*, with Cancel and Release. *Open the Gallery level* acquires the icon, owned by the player controller so that the travel releases it, and opens the Gallery.
-- `L_LFXSample_Gallery` simulates a heavy level (the game thread sleeps for 2 s inside the level load, so the icon keeps spinning on the loading screen), then loads its materials with *Load Assets Async* and *Show Loading Icon* and shows all 24 in *LoadingFX Spinner* widgets. Pick one to change its `PrimaryColor` and `Speed` through *Get Dynamic Material*.
+- `L_LFXSample_Gallery` simulates a heavy level (the game thread sleeps for 2 s inside the level load, so the icon keeps spinning on the loading screen), then loads its materials with *Load Assets Async* and *Show Loading Icon* and shows all 27 in *LoadingFX Spinner* widgets. Pick one to change its `PrimaryColor` and `Speed` through *Get Dynamic Material*.
 
 **Console commands (prototype).** The `LFXProto.*` commands in `Source/LoadingFX_Dev/Prototype` show every material and exercise the plugin. Run the project outside the editor and pass a command:
 
@@ -279,7 +287,7 @@ For common questions and troubleshooting, see the [FAQ](Docs/FAQ_EN.md).
 
 ## Acknowledgements
 
-The spinner shapes are built from code snippets published by [Inigo Quilez](https://iquilezles.org/) under the MIT license: [`sdArc`, `sdPie` and `sdSegment`](https://iquilezles.org/articles/distfunctions2d/), [`sdRoundBox` and the `sdEllipsoid` bound](https://iquilezles.org/articles/distfunctions/) (used in 2D), and the [polynomial smooth minimum](https://iquilezles.org/articles/smin/) that melts the Gooey and Chase dots together. The plugin carries the original code and its license in `Source/ThirdParty/InigoQuilez`, with a list of the assets that use each function.
+The spinner shapes are built from code snippets published by [Inigo Quilez](https://iquilezles.org/) under the MIT license: [`sdArc`, `sdPie`, `sdSegment` and `sdHexagon`](https://iquilezles.org/articles/distfunctions2d/), [`sdRoundBox` and the `sdEllipsoid` bound](https://iquilezles.org/articles/distfunctions/) (used in 2D), and the [polynomial smooth minimum](https://iquilezles.org/articles/smin/) that melts the Gooey and Chase dots together. The plugin carries the original code and its license in `Source/ThirdParty/InigoQuilez`, with a list of the assets that use each function.
 
 ## License
 

@@ -1,13 +1,14 @@
 """Cuts one seamless looping GIF per material out of a lossless Showcase recording (README previews).
 
-Usage: python make_previews.py <capture.mkv> <out_dir> spinners|bars
+Usage: python make_previews.py <capture.mkv> <out_dir> spinners|bars [Material ...]
   spinners: record_showcase.ps1 -ExecCmds "LFXProto.Showcase 192 spinners" (160 px tiles at 1600x900)
   bars:     record_showcase.ps1 -ExecCmds "LFXProto.Showcase 384 bars" -Seconds 8 (320x80 tiles)
 
 Each material loops over its period with the default parameters (taken from the builder scripts: change the
 tables below when a default Speed or Count changes), sampled at OUT_FPS by the capture timestamps and halved
 in size. The loop start is the capture frame whose partner one period later matches it best, which absorbs
-the capture's timing jitter at the seam. Needs ffmpeg / ffprobe on PATH, numpy and Pillow.
+the capture's timing jitter at the seam. Materials named after the kind are the only ones written, so a new
+material does not rewrite the other GIFs. Needs ffmpeg / ffprobe on PATH, numpy and Pillow.
 """
 import os
 import subprocess
@@ -45,6 +46,9 @@ SPINNERS = [
     ("M_LoadingHeartbeat", 1 / 0.5, 0.0),
     ("M_LoadingRadar", 1 / 0.5, 0.0),
     ("M_LoadingDotWave", 1.0, 0.0),
+    ("M_LoadingRoll", 1 / 0.7, 0.0),
+    ("M_LoadingHoneycomb", 1 / 0.42, 0.0),
+    ("M_LoadingRingFill", 1 / 0.5, 0.0),  # the sheen does not show on white: expect a still
 ]
 BARS = [
     ("M_LoadingBarSlide", 1 / 0.6, 0.0),
@@ -92,6 +96,7 @@ def find_tiles(frame):
 
 def main():
     capture, out_dir, kind = sys.argv[1], sys.argv[2], sys.argv[3]
+    only = set(sys.argv[4:])
     materials = SPINNERS if kind == "spinners" else BARS
     w, h = probe_size(capture)
     times = probe_times(capture)
@@ -129,6 +134,8 @@ def main():
         return float(np.abs(a.astype(np.float32) - b.astype(np.float32)).mean())
 
     for index, (name, period, extra_turns) in enumerate(materials):
+        if only and name not in only:
+            continue
         tile = [f[index] for f in frames]
         # Loop start: the frame whose partner one period later matches best (after undoing the extra turn).
         best = None

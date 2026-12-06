@@ -41,6 +41,9 @@ SCRIPTS = [
     "build_m_loadingheartbeat.py",
     "build_m_loadingradar.py",
     "build_m_loadingdotwave.py",
+    "build_m_loadingroll.py",
+    "build_m_loadinghoneycomb.py",
+    "build_m_loadingringfill.py",
 ]
 
 for name in SCRIPTS:

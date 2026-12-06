@@ -35,7 +35,7 @@ LoadAssetsAsync / LoadAssetsSync (bShowLoadingIcon) ──► ULoadingFXLoaderSu
 ## Rules for agents
 
 1. **Never edit assets under this plugin folder** (`Content/`). To change colors or timing, make a Material Instance of a bundled material in the project's own `Content/`, or change parameters at runtime through `Get Dynamic Material`. Plugin assets are overwritten on update.
-2. **Prefer the bundled materials.** `/LoadingFX/Materials` has 21 spinners and 3 bars. Write a new material only when the developer asks for a custom look, and then follow the material contract below.
+2. **Prefer the bundled materials.** `/LoadingFX/Materials` has 23 spinners, 3 bars and a progress ring. Write a new material only when the developer asks for a custom look, and then follow the material contract below.
 3. **Release every handle you acquire**, or give the request an `Owner` whose lifetime matches. A forgotten handle keeps the icon on screen forever (recover with `ReleaseAll`, or `LoadingFX.Icon.Hide all` in the console).
 4. **For map travel, keep the icon handle somewhere that survives the travel** (the GameInstance, or a GameInstance subsystem), not in a Level Blueprint or an actor of the level being left. See the pattern below.
 5. **Do not assume the plugin is in the project folder.** Installed from Fab it may live under the engine's `Plugins/Marketplace` folder. Check that `LoadingFX` is enabled in the project's `.uproject` or the Plugins window before debugging missing nodes or classes.
@@ -163,14 +163,18 @@ All are UI-domain, procedural (no textures), anti-aliased at any size, keep thei
 | `M_LoadingHeartbeat` | ECG trace drawn left to right by a bright head, fading behind it | `HalfWidth` 0.72, `HalfHeight` 0.5, `Thickness` 0.06, `DotRadius` 0.055 · `Speed` 0.5, `TrailFraction` 0.6 |
 | `M_LoadingRadar` | Radar sweep with a fading wedge; three blips light up as it passes | `Radius` 0.775, `Thickness` 0.05, `GridThickness` 0.02, `SweepThickness` 0.03, `DotRadius` 0.05 · `Speed` 0.5, `TrailFraction` 0.3; `GridOpacity` 0.22, `TrailOpacity` 0.55, `BlipOpacity` 1 |
 | `M_LoadingDotWave` | Row of dots riding a wave left to right, brighter at the crest | `Count` 5, `Spacing` 0.31, `DotRadius` 0.1, `WaveHeight` 0.32 · `Speed` 1, `Stagger` 0.12; `OpacityMin` 0.4 |
+| `M_LoadingRoll` | Rounded box tipping over its corner, rolling right along a scrolling dashed floor | `HalfSize` 0.5, `CornerRadius` 0.08, `Floor` -0.63, `Squash` 0.12, `FloorGap` 0.05, `FloorThickness` 0.04, `FloorHalfWidth` 0.72 · `Speed` 0.7, `RollFraction` 0.6; `FloorOpacity` 0.5 |
+| `M_LoadingHoneycomb` | Seven hexagons pop in one by one with an overshoot (clockwise from the top, the center last), then drain in the same order | `Radius` 0.54, `HalfSize` 0.225, `CornerRadius` 0.04 · `Speed` 0.42, `Stagger` 0.0625, `PopFraction` 0.094, `Overshoot` 1.7 |
 | `M_LoadingBarSlide` | **Bar**, indeterminate: a segment slides across | `Thickness` 1.6 · `Speed` 0.6, `TailDelay` 0.35; `TrackOpacity` 0.25 |
 | `M_LoadingBarStripes` | **Bar**, indeterminate: diagonal stripes running right | `Thickness` 1.6, `Period` 1.6, `Duty` 0.5 · `Speed` 1; `TrackOpacity` 0.25 |
 | `M_LoadingBarFill` | **Bar**, determinate: fills to `Progress` with a sheen | `Progress` 0.65 in the asset (Input) · `Thickness` 1.6 · `Speed` 0.5, `SheenWidth` 1.5, `SheenStrength` 0.5; `TrackOpacity` 0.25 |
+| `M_LoadingRingFill` | **Progress ring**, determinate: a ring fills clockwise to `Progress`, with the percentage in the middle and a sheen | `Progress` 0.65 in the asset (Input) · `Radius` 0.74, `Thickness` 0.12, `PercentSize` 0.3 · `Speed` 0.5, `SheenWidth` 0.6, `SheenStrength` 0.5; `TrackOpacity` 0.25, `PercentOpacity` 1 |
 
 - Units: `P` space, where 1.0 is the edge of the widget's **shorter** side (so `Radius` 0.5 is half way to the edge). `Speed` is cycles per second (revolutions per second for anything that turns); positive is clockwise, negative reverses.
 - Parameter groups in the material instance editor: **Input** (`Progress`), **Appearance** (`PrimaryColor`, every `*Opacity`, `OpacityMin` / `OpacityMax`), **Shape** (layout and sizes), **Motion** (`Speed` and timing).
 - Raising `Count` on a row (`M_LoadingDotRow`, `M_LoadingEqualizer`, `M_LoadingDotWave`) needs a smaller `Spacing`, or the row leaves the widget.
 - Bars span the widget: draw them in something wide such as 320 × 16 (a square widget gives a circle). `Thickness` 2 fills the widget's height. `M_LoadingBarFill`'s sheen is invisible while `PrimaryColor` is white.
+- `M_LoadingRingFill` is square like a spinner: use it in the progress bar widget at a square `Size` (96 × 96, say). It shows the percentage rounded down (99 % until the load is done), `PercentOpacity` 0 hides it, and its sheen is invisible while `PrimaryColor` is white, as on the bar.
 - Material functions in `/LoadingFX/MaterialFunctions` (`MF_SpinnerCoords`, `MF_Sd*2D`, `MF_GLSLMod`) are building blocks for custom spinners.
 
 ### Contract for a custom material
@@ -181,14 +185,14 @@ A material used as the loading icon, in the spinner widget or on a UMG `Image` s
 - take time from the `Time` node with **Ignore Pause** enabled (real time), or it freezes during blocking loads and pauses,
 - multiply its output by `VertexColor` (Emissive = `PrimaryColor.rgb * VertexColor.rgb`, Opacity = `coverage * PrimaryColor.a * VertexColor.a`), so tint, `ColorAndOpacity`, `RenderOpacity` and fades reach it,
 - build coordinates with `MF_SpinnerCoords` (`P` centered and y-up, `PixelSize` for anti-aliasing, `Extent` for shapes spanning the widget) so it stays round in non-square widgets,
-- for a determinate bar, read a scalar parameter named **`Progress`** (0..1) and saturate it. The loading icon never sets parameters, so a determinate material is not for `LoadingIconMaterial`.
+- for a determinate bar or ring, read a scalar parameter named **`Progress`** (0..1) and saturate it. The loading icon never sets parameters, so a determinate material is not for `LoadingIconMaterial`.
 
 ## UMG widgets (palette category *LoadingFX*)
 
 | Widget | Properties and functions |
 | :--- | :--- |
 | **LoadingFX Spinner** (`ULoadingFXSpinner`) | `Material` (empty = the project's loading icon material), `ColorAndOpacity`, `Size` (64 × 64), `Set Opacity`, `Get Dynamic Material` (creates a dynamic instance that is drawn from then on; set `PrimaryColor`, `Speed`, ... on it). |
-| **LoadingFX Progress Bar** (`ULoadingFXProgressBar`, derived from the spinner) | `Material` (empty = `M_LoadingBarFill`; any material with a `Progress` parameter), `Progress` (0..1), `Set Progress`, `Get Displayed Progress`, `SmoothingTime` (0.25 s), `Get Dynamic Material` (the drawn instance; it never replaces `Material`). An increase is interpolated over `SmoothingTime`; **a decrease is applied at once**, so a bar reset for the next load never runs backwards. |
+| **LoadingFX Progress Bar** (`ULoadingFXProgressBar`, derived from the spinner) | `Material` (empty = `M_LoadingBarFill`; any material with a `Progress` parameter, such as `M_LoadingRingFill` at a square `Size`), `Progress` (0..1), `Set Progress`, `Get Displayed Progress`, `SmoothingTime` (0.25 s), `Get Dynamic Material` (the drawn instance; it never replaces `Material`). An increase is interpolated over `SmoothingTime`; **a decrease is applied at once**, so a bar reset for the next load never runs backwards. |
 
 Spinners placed in your own widgets **stop during blocking loads** (user widgets are not painted while the game thread is blocked). Only the subsystem's loading icon keeps animating through them. A plain UMG `Image` with a bundled material as its brush works too.
 

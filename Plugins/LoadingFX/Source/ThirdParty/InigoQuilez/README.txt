@@ -15,10 +15,14 @@ sdArc                               Materials/M_LoadingArc
                                     Materials/M_LoadingDualArc
                                     Materials/M_LoadingSegments
 sdPie                               Materials/M_LoadingTimer
+                                    Materials/M_LoadingRingFill
 sdSegment                           MaterialFunctions/MF_SdSegment2D
-                                      (used by Materials/M_LoadingHourglass)
+                                      (used by Materials/M_LoadingHourglass
+                                       and Materials/M_LoadingRingFill)
                                     Materials/M_LoadingHeartbeat
                                     Materials/M_LoadingRadar
+sdHexagon                           MaterialFunctions/MF_SdHexagon2D
+                                      (used by Materials/M_LoadingHoneycomb)
 sdRoundBox (in 2D)                  MaterialFunctions/MF_SdRoundBox2D
                                       (used by Materials/M_LoadingBoxes and
                                        Materials/M_LoadingMorph)

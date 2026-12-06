@@ -5,7 +5,9 @@
 Record with: record_showcase.ps1 -ExecCmds "LFXProto.Showcase 108" -Out <capture.mkv> -Seconds 10
 (1600x900, every material with its caption under the tile). The Showcase wraps its tiles to the window, which
 left two tiles alone on a third row once there were 24. Each item (tile and caption) is cut out of the frame
-where the window put it and placed again in rows of per_row items, centered, in the Showcase's order.
+where the window put it and placed again in rows of per_row items, centered, in the Showcase's order. Keep two
+rows, so the header stays 258 px high and the bars stay side by side: 12 per row fit the 24 materials of 1.1,
+14 (the default) the 27 of 1.2.
 90 frames, 70 ms each, like the 1.0 header. Needs ffmpeg / ffprobe on PATH, numpy and Pillow.
 """
 import os
@@ -67,7 +69,7 @@ def find_items(frame):
 
 def main():
     src, out = sys.argv[1], sys.argv[2]
-    per_row = int(sys.argv[3]) if len(sys.argv) > 3 else 12
+    per_row = int(sys.argv[3]) if len(sys.argv) > 3 else 14
     frames, times = read_frames(src)
     ref = frames[len(frames) // 2]
     items = find_items(ref)

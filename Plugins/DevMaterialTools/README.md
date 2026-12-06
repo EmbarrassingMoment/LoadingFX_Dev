@@ -36,11 +36,17 @@ Local-only editor plugin for developing LoadingFX. It is **not** part of the Loa
 | `build_m_loadingequalizer.py` | `/LoadingFX/Materials/M_LoadingEqualizer` (a row of rounded bars that grow and shrink in turn) |
 | `build_m_loadinggooey.py` | `/LoadingFX/Materials/M_LoadingGooey` (droplets that bud off a core and melt back while turning) |
 | `build_m_loadingmorph.py` | `/LoadingFX/Materials/M_LoadingMorph` (a rounded square that turns a quarter and rounds into a circle on the way) |
+| `build_m_loadingbarslide.py` | `/LoadingFX/Materials/M_LoadingBarSlide` (indeterminate bar: a segment slides across the track) |
+| `build_m_loadingbarstripes.py` | `/LoadingFX/Materials/M_LoadingBarStripes` (indeterminate bar: diagonal stripes running right) |
+| `build_m_loadingbarfill.py` | `/LoadingFX/Materials/M_LoadingBarFill` (determinate bar: fills to `Progress`, with a sheen) |
 | `build_m_loadingline.py` | `/LoadingFX/Materials/M_LoadingLine` (a line that grows from the left of a thin track and leaves to the right) |
 | `build_m_loadingchase.py` | `/LoadingFX/Materials/M_LoadingChase` (dots that chase each other around a ring and melt together where they bunch up) |
 | `build_m_loadingheartbeat.py` | `/LoadingFX/Materials/M_LoadingHeartbeat` (an ECG trace drawn by a bright head and fading behind it) |
 | `build_m_loadingradar.py` | `/LoadingFX/Materials/M_LoadingRadar` (a radar sweep with a fading wedge and blips that light up as it passes) |
 | `build_m_loadingdotwave.py` | `/LoadingFX/Materials/M_LoadingDotWave` (a row of dots riding a wave, brighter at the crest) |
+| `build_m_loadingroll.py` | `/LoadingFX/Materials/M_LoadingRoll` (a rounded box that tips over its corner along a scrolling dashed floor) |
+| `build_m_loadinghoneycomb.py` | `/LoadingFX/MaterialFunctions/MF_SdHexagon2D`, `/LoadingFX/Materials/M_LoadingHoneycomb` (seven hexagons that pop in clockwise with an overshoot, then drain in the same order) |
+| `build_m_loadingringfill.py` | `/LoadingFX/Materials/M_LoadingRingFill` (determinate: a ring that fills to `Progress`, with the percentage in its middle) |
 | `build_all.py` | Runs all of the above in dependency order |
 
 Run them with **UE 5.5** so the saved assets stay loadable in 5.5:
