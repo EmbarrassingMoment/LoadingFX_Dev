@@ -10,6 +10,7 @@ Local-only editor plugin for developing LoadingFX. It is **not** part of the Loa
 - Create, list and delete comment boxes
 - Write and read the parameter group sort order (`UMaterialEditorOnlyData::ParameterGroupData`, which Python cannot reach)
 - Set and read the position of the material's output node (`UMaterial::EditorX` / `EditorY`, which Python cannot reach)
+- Fit the graphs of an open asset editor to their view (`ZoomAssetEditorGraphsToFit`, the graph editor's Zoom to Fit), for screenshots taken with `EditorShot All`
 
 ## Material builder scripts
 

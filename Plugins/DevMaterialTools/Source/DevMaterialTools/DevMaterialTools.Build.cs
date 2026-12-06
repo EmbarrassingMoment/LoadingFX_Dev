@@ -21,7 +21,9 @@ public class DevMaterialTools : ModuleRules
 			new string[]
 			{
 				"UnrealEd",
-				"MaterialEditor"
+				"MaterialEditor",
+				"Slate",
+				"SlateCore"
 			}
 		);
 	}

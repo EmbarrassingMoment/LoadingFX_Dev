@@ -102,6 +102,16 @@ void SLoadingFXProtoShowcase::Construct(const FArguments& InArgs)
 			];
 		}
 
+		if (InArgs._Plain)
+		{
+			Tiles->AddSlot()
+			.Padding(16.0f)
+			[
+				TileContent
+			];
+			continue;
+		}
+
 		Tiles->AddSlot()
 		.Padding(16.0f)
 		[

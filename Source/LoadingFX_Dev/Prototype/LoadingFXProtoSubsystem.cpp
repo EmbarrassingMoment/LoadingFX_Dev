@@ -524,24 +524,31 @@ namespace LoadingFXProto
 
 	static FAutoConsoleCommandWithWorldAndArgs ShowcaseCommand(
 		TEXT("LFXProto.Showcase"),
-		TEXT("Verification prototype: toggle a full-screen showcase of every bundled spinner material on black. Args: [Size=256] [ref] [spinners|bars] [shot] [quit]"),
+		TEXT("Verification prototype: toggle a full-screen showcase of every bundled spinner material on black. Args: [Size=256] [ref] [spinners|bars] [only=Name+...] [plain] [shot] [quit]"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
 			if (ULoadingFXProtoSubsystem* Subsystem = FindSubsystem(World))
 			{
 				// The size is the only numeric argument; the words can come in any order.
 				float TileSize = 256.0f;
+				TArray<FString> OnlyNames;
 				for (const FString& Arg : Args)
 				{
 					if (Arg.IsNumeric())
 					{
 						TileSize = FCString::Atof(*Arg);
 					}
+					else if (Arg.StartsWith(TEXT("only=")))
+					{
+						// '+' rather than ',': -ExecCmds splits its commands at commas.
+						Arg.RightChop(5).ParseIntoArray(OnlyNames, TEXT("+"));
+					}
 				}
 				const ELoadingFXProtoShowcaseSet Set = Args.Contains(TEXT("spinners")) ? ELoadingFXProtoShowcaseSet::Spinners
 					: Args.Contains(TEXT("bars")) ? ELoadingFXProtoShowcaseSet::Bars
 					: ELoadingFXProtoShowcaseSet::All;
-				Subsystem->RunShowcase(TileSize, Args.Contains(TEXT("ref")), Set, Args.Contains(TEXT("shot")), Args.Contains(TEXT("quit")));
+				Subsystem->RunShowcase(TileSize, Args.Contains(TEXT("ref")), Set, OnlyNames, Args.Contains(TEXT("plain")),
+					Args.Contains(TEXT("shot")), Args.Contains(TEXT("quit")));
 			}
 		}));
 
@@ -1450,7 +1457,7 @@ void ULoadingFXProtoSubsystem::HideGallery()
 	GalleryRoot.Reset();
 }
 
-void ULoadingFXProtoSubsystem::RunShowcase(float TileSize, bool bShowReference, ELoadingFXProtoShowcaseSet Set, bool bTakeScreenshot, bool bQuitWhenDone)
+void ULoadingFXProtoSubsystem::RunShowcase(float TileSize, bool bShowReference, ELoadingFXProtoShowcaseSet Set, const TArray<FString>& OnlyNames, bool bPlain, bool bTakeScreenshot, bool bQuitWhenDone)
 {
 	if (ShowcaseRoot.IsValid() && !bTakeScreenshot && !bQuitWhenDone)
 	{
@@ -1459,7 +1466,7 @@ void ULoadingFXProtoSubsystem::RunShowcase(float TileSize, bool bShowReference, 
 	}
 
 	HideShowcase();
-	ShowShowcase(TileSize, bShowReference, Set);
+	ShowShowcase(TileSize, bShowReference, Set, OnlyNames, bPlain);
 	if (!bTakeScreenshot && !bQuitWhenDone)
 	{
 		return;
@@ -1483,7 +1490,7 @@ void ULoadingFXProtoSubsystem::RunShowcase(float TileSize, bool bShowReference, 
 	StartSequence();
 }
 
-void ULoadingFXProtoSubsystem::ShowShowcase(float TileSize, bool bShowReference, ELoadingFXProtoShowcaseSet Set)
+void ULoadingFXProtoSubsystem::ShowShowcase(float TileSize, bool bShowReference, ELoadingFXProtoShowcaseSet Set, const TArray<FString>& OnlyNames, bool bPlain)
 {
 	if (ShowcaseRoot.IsValid())
 	{
@@ -1511,14 +1518,23 @@ void ULoadingFXProtoSubsystem::ShowShowcase(float TileSize, bool bShowReference,
 		{
 			continue;
 		}
+		if (OnlyNames.Num() > 0 && !OnlyNames.ContainsByPredicate([Material](const FString& Name)
+			{
+				return Material->GetName().Equals(TEXT("M_Loading") + Name, ESearchCase::IgnoreCase);
+			}))
+		{
+			continue;
+		}
 		Tiles.Add({ Material, Material->GetName(), bIsBar ? LoadingFXProto::BarAspectRatio : 1.0f });
 	}
-	UE_LOG(LogLoadingFXProto, Display, TEXT("[Showcase] %d materials at %.0f px, reference shapes=%d"), Tiles.Num(), TileSize, bShowReference ? 1 : 0);
+	UE_LOG(LogLoadingFXProto, Display, TEXT("[Showcase] %d materials at %.0f px, reference shapes=%d, plain=%d"),
+		Tiles.Num(), TileSize, bShowReference ? 1 : 0, bPlain ? 1 : 0);
 
 	ShowcaseRoot = SNew(SLoadingFXProtoShowcase)
 		.Tiles(Tiles)
 		.TileSize(TileSize)
 		.ShowReference(bShowReference)
+		.Plain(bPlain)
 		.Visibility(EVisibility::HitTestInvisible);
 	ViewportClient->AddViewportWidgetContent(ShowcaseRoot.ToSharedRef(), LoadingFXProto::ViewportOverlayZOrder + 2);
 }
