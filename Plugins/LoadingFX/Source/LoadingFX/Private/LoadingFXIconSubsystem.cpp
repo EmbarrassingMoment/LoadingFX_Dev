@@ -31,6 +31,13 @@
 
 namespace LoadingFXIconPrivate
 {
+	/**
+	 * Visibility events one NotifyVisibilityChanged call sends at most. A finite chain of listeners that show or hide the
+	 * icon needs a few; listeners that change it again on every event (acquire on the hide event, release on the show
+	 * event, with both delays at 0) would never stop.
+	 */
+	static constexpr int32 MaxVisibilityEventsInARow = 100;
+
 	/** A Slate user and the widget that has its focus. */
 	using FUserFocus = TPair<int32, TWeakPtr<SWidget>>;
 
@@ -377,8 +384,35 @@ bool ULoadingFXIconSubsystem::ReleaseInternal(int32 Id, const TCHAR* Context)
 
 void ULoadingFXIconSubsystem::NotifyVisibilityChanged(bool bVisible)
 {
-	OnVisibilityChangedNative.Broadcast(bVisible);
-	OnVisibilityChanged.Broadcast(bVisible);
+	// A listener may show or hide the icon from inside this broadcast (a release on the show event, say). That sends
+	// nothing at once: once every listener, native and Blueprint, has had the current event, the next one reports the
+	// icon's state if it differs. So all of them see the changes in the order they happened, the last event matches
+	// IsIconVisible, and a show and a hide that cancel out in the meantime (a request acquired and released inside a
+	// listener) send nothing. Sending the state rather than every change bounds the work by what the listeners do with
+	// each event, not by how many changes they make.
+	if (bBroadcastingVisibility)
+	{
+		return;
+	}
+
+	TGuardValue<bool> BroadcastGuard(bBroadcastingVisibility, true);
+	bool bEventVisible = bVisible;
+	for (int32 EventsSent = 1; ; ++EventsSent)
+	{
+		OnVisibilityChangedNative.Broadcast(bEventVisible);
+		OnVisibilityChanged.Broadcast(bEventVisible);
+		if (bIconVisible == bEventVisible)
+		{
+			return;
+		}
+		if (EventsSent >= LoadingFXIconPrivate::MaxVisibilityEventsInARow)
+		{
+			UE_LOG(LogLoadingFX, Warning, TEXT("Listeners of OnVisibilityChanged showed or hid the loading icon again on each of %d visibility events in a row: stopped sending them. The last event sent was %s, but the icon is %s with %d request(s). A listener that acquires on the hide event and releases on the show event (or the reverse) never settles."),
+				EventsSent, bEventVisible ? TEXT("visible") : TEXT("hidden"), bIconVisible ? TEXT("visible") : TEXT("hidden"), Requests.Num());
+			return;
+		}
+		bEventVisible = bIconVisible;
+	}
 }
 
 void ULoadingFXIconSubsystem::HandleLastRelease()
