@@ -63,7 +63,7 @@ Icon->Release(Handle);   // takes the handle by reference and invalidates it
 | `IsIconVisible()` | True while the icon is **on screen**: from the end of the show delay until it hides after the minimum display time. |
 | `GetRequestCount()` | Active requests, including those still waiting for the show delay. |
 | `IsHandleActive(Handle)` | True if that request has not been released. `FLoadingFXIconHandle::IsValid()` only says the copy was issued and not released through itself. |
-| `OnVisibilityChanged(bool bVisible)` (Blueprint-assignable) / `OnVisibilityChangedNative` (C++, fires first) | Fires when the icon appears or hides, i.e. what is on screen, not the request count. |
+| `OnVisibilityChanged(bool bVisible)` (Blueprint-assignable) / `OnVisibilityChangedNative` (C++, fires first) | Fires when the icon appears or hides, i.e. what is on screen, not the request count. A listener may acquire or release; if that shows or hides the icon, the new event follows once every listener has had the current one, so the last event always matches `IsIconVisible()`. |
 | `BeginBlockingSection(FName Reason)` / `EndBlockingSection()` / `IsInBlockingSection()` (*Begin Blocking Section* / *End Blocking Section* / *Is In Blocking Section*) | Mark game-thread-blocking work so the icon keeps animating through it (see below). Nested sections are counted. End a section in the frame it began; one still open at the end of the frame is ended then, with a warning. |
 | `FLoadingFXBlockingScope(const UObject* WorldContextObject, FName Reason)` (C++ only) | RAII form of a blocking section. Prefer it. |
 

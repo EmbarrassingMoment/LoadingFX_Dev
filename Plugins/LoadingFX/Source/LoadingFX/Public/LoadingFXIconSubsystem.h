@@ -148,11 +148,16 @@ public:
 	UFUNCTION(BlueprintPure, Category = "LoadingFX")
 	bool IsInBlockingSection() const { return BlockingSectionDepth > 0; }
 
-	/** Fires when the icon appears (after the show delay) or hides (after the last release and the minimum display time). */
+	/**
+	 * Fires when the icon appears (after the show delay) or hides (after the last release and the minimum display time).
+	 * A listener may acquire or release. If that shows or hides the icon, the new event follows once every listener has
+	 * had the current one, so the events always alternate and the last one matches IsIconVisible. While a listener
+	 * runs, IsIconVisible already reports such a change.
+	 */
 	UPROPERTY(BlueprintAssignable, Category = "LoadingFX")
 	FLoadingFXIconVisibilityChanged OnVisibilityChanged;
 
-	/** C++ counterpart of OnVisibilityChanged; fires first. */
+	/** C++ counterpart of OnVisibilityChanged; fires first for each event. */
 	FLoadingFXIconVisibilityChangedNative OnVisibilityChangedNative;
 
 	/** Logs the active requests (LoadingFX.Icon.Dump). */
@@ -240,6 +245,10 @@ private:
 	/** True while the icon is on screen (see IsIconVisible), and when it appeared. */
 	bool bIconVisible = false;
 	double IconShownAtSeconds = 0.0;
+
+	/** True while NotifyVisibilityChanged broadcasts; the events raised meanwhile wait in QueuedVisibilityEvents. */
+	bool bBroadcastingVisibility = false;
+	TArray<bool> QueuedVisibilityEvents;
 
 	/** Registered only while the first request waits for the show delay; shows the icon at PendingShowAtSeconds. */
 	FTSTicker::FDelegateHandle PendingShowTickerHandle;

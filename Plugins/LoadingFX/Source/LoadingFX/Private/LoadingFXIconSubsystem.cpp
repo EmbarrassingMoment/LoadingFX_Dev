@@ -377,8 +377,23 @@ bool ULoadingFXIconSubsystem::ReleaseInternal(int32 Id, const TCHAR* Context)
 
 void ULoadingFXIconSubsystem::NotifyVisibilityChanged(bool bVisible)
 {
-	OnVisibilityChangedNative.Broadcast(bVisible);
-	OnVisibilityChanged.Broadcast(bVisible);
+	// A listener may show or hide the icon from inside this broadcast (a release on the show event, say). Its event
+	// waits until every listener, native and Blueprint, has had this one, so all of them see the changes in the order
+	// they happened and the last event matches IsIconVisible.
+	QueuedVisibilityEvents.Add(bVisible);
+	if (bBroadcastingVisibility)
+	{
+		return;
+	}
+
+	TGuardValue<bool> BroadcastGuard(bBroadcastingVisibility, true);
+	for (int32 Index = 0; Index < QueuedVisibilityEvents.Num(); ++Index)
+	{
+		const bool bEventVisible = QueuedVisibilityEvents[Index];
+		OnVisibilityChangedNative.Broadcast(bEventVisible);
+		OnVisibilityChanged.Broadcast(bEventVisible);
+	}
+	QueuedVisibilityEvents.Reset();
 }
 
 void ULoadingFXIconSubsystem::HandleLastRelease()

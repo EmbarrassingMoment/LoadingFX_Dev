@@ -367,6 +367,29 @@ namespace LoadingFXProto
 		Settings->IconMinimumDisplayTime = SavedMinimumDisplayTime;
 	}
 
+	/** LFXProto.EventOrder: IconShowDelay and IconMinimumDisplayTime at 0 for its lifetime, so Acquire shows and the last release hides at once. */
+	struct FScopedNoIconDelays
+	{
+		FScopedNoIconDelays()
+			: Settings(GetMutableDefault<ULoadingFXSettings>())
+			, SavedShowDelay(Settings->IconShowDelay)
+			, SavedMinimumDisplayTime(Settings->IconMinimumDisplayTime)
+		{
+			Settings->IconShowDelay = 0.0f;
+			Settings->IconMinimumDisplayTime = 0.0f;
+		}
+
+		~FScopedNoIconDelays()
+		{
+			Settings->IconShowDelay = SavedShowDelay;
+			Settings->IconMinimumDisplayTime = SavedMinimumDisplayTime;
+		}
+
+		ULoadingFXSettings* Settings;
+		float SavedShowDelay;
+		float SavedMinimumDisplayTime;
+	};
+
 	/** LFXProto.Loader: a bundled material by name. The test expects them not to be loaded yet (M_LoadingDotRing is the preloaded icon). */
 	FSoftObjectPath LoaderMaterial(const TCHAR* Name)
 	{
@@ -670,6 +693,17 @@ namespace LoadingFXProto
 			if (ULoadingFXProtoSubsystem* Subsystem = FindSubsystem(World))
 			{
 				Subsystem->RunHandlesTest(Args.Contains(TEXT("quit")));
+			}
+		}));
+
+	static FAutoConsoleCommandWithWorldAndArgs EventOrderCommand(
+		TEXT("LFXProto.EventOrder"),
+		TEXT("Verification prototype: check that the loading icon's visibility events reach every listener in order when a listener shows or hides the icon inside one. Args: [quit]"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			if (ULoadingFXProtoSubsystem* Subsystem = FindSubsystem(World))
+			{
+				Subsystem->RunEventOrderTest(Args.Contains(TEXT("quit")));
 			}
 		}));
 
@@ -2708,6 +2742,111 @@ void ULoadingFXProtoSubsystem::RunHandlesTest(bool bQuitWhenDone)
 	} });
 
 	StartSequence();
+}
+
+void ULoadingFXProtoSubsystem::RunEventOrderTest(bool bQuitWhenDone)
+{
+	static const TCHAR* const Tag = TEXT("[EventOrder]");
+
+	ULoadingFXIconSubsystem* IconSubsystem = GetGameInstance()->GetSubsystem<ULoadingFXIconSubsystem>();
+	if (!IconSubsystem)
+	{
+		UE_LOG(LogLoadingFXProto, Warning, TEXT("%s ULoadingFXIconSubsystem not found"), Tag);
+		return;
+	}
+	if (IconSubsystem->IsIconVisible() || IconSubsystem->GetRequestCount() > 0)
+	{
+		UE_LOG(LogLoadingFXProto, Warning, TEXT("%s the loading icon is in use: release its requests first (LoadingFX.Icon.Hide all)"), Tag);
+		return;
+	}
+
+	// Issue #34: a native listener that shows or hides the icon inside a visibility event. The recorders are bound
+	// before it, so the native one runs after it (multicast delegates call the last bound first), and the Blueprint
+	// delegate always runs after every native listener: before the fix both got the nested event first.
+	const auto StartRecording = [this, IconSubsystem]()
+	{
+		EventOrderNative.Reset();
+		EventOrderDynamic.Reset();
+		IconSubsystem->OnVisibilityChanged.AddUniqueDynamic(this, &ULoadingFXProtoSubsystem::RecordDynamicVisibilityEvent);
+		return IconSubsystem->OnVisibilityChangedNative.AddWeakLambda(this, [this](bool bVisible)
+		{
+			EventOrderNative += bVisible ? TEXT(" true") : TEXT(" false");
+		});
+	};
+	const auto StopRecording = [this, IconSubsystem](FDelegateHandle NativeRecorder)
+	{
+		IconSubsystem->OnVisibilityChangedNative.Remove(NativeRecorder);
+		IconSubsystem->OnVisibilityChanged.RemoveDynamic(this, &ULoadingFXProtoSubsystem::RecordDynamicVisibilityEvent);
+	};
+
+	SequenceSteps.Reset();
+
+	SequenceSteps.Add({ 0.5f, [this, IconSubsystem, StartRecording, StopRecording]()
+	{
+		UE_LOG(LogLoadingFXProto, Display, TEXT("[EventOrder] 1/2 a native listener releases every request on the show event (the steps of issue #34)"));
+		const LoadingFXProto::FScopedNoIconDelays NoDelays;
+		const FDelegateHandle NativeRecorder = StartRecording();
+		bool bReleased = false;
+		const FDelegateHandle Releaser = IconSubsystem->OnVisibilityChangedNative.AddLambda([IconSubsystem, &bReleased](bool bVisible)
+		{
+			if (bVisible && !bReleased)
+			{
+				bReleased = true;
+				IconSubsystem->ReleaseAll();
+			}
+		});
+
+		IconSubsystem->Acquire(TEXT("LFXProto.EventOrder"));
+
+		IconSubsystem->OnVisibilityChangedNative.Remove(Releaser);
+		StopRecording(NativeRecorder);
+		UE_LOG(LogLoadingFXProto, Display, TEXT("[EventOrder]   native recorder:%s, Blueprint delegate:%s, IsIconVisible=%d, requests=%d (expect true false, true false, 0, 0; both read false true before the fix)"),
+			*EventOrderNative, *EventOrderDynamic, IconSubsystem->IsIconVisible() ? 1 : 0, IconSubsystem->GetRequestCount());
+	} });
+
+	SequenceSteps.Add({ 0.5f, [this, IconSubsystem, StartRecording, StopRecording]()
+	{
+		UE_LOG(LogLoadingFXProto, Display, TEXT("[EventOrder] 2/2 a native listener acquires again on the hide event"));
+		const LoadingFXProto::FScopedNoIconDelays NoDelays;
+		FLoadingFXIconHandle FirstHandle = IconSubsystem->Acquire(TEXT("LFXProto.EventOrder First"));
+		const FDelegateHandle NativeRecorder = StartRecording();
+		bool bAcquiredAgain = false;
+		const FDelegateHandle Reacquirer = IconSubsystem->OnVisibilityChangedNative.AddLambda([this, IconSubsystem, &bAcquiredAgain](bool bVisible)
+		{
+			if (!bVisible && !bAcquiredAgain)
+			{
+				bAcquiredAgain = true;
+				EventOrderHandle = IconSubsystem->Acquire(TEXT("LFXProto.EventOrder Again"));
+			}
+		});
+
+		IconSubsystem->Release(FirstHandle);
+
+		IconSubsystem->OnVisibilityChangedNative.Remove(Reacquirer);
+		StopRecording(NativeRecorder);
+		UE_LOG(LogLoadingFXProto, Display, TEXT("[EventOrder]   native recorder:%s, Blueprint delegate:%s, IsIconVisible=%d, requests=%d (expect false true, false true, 1, 1; both read true false before the fix)"),
+			*EventOrderNative, *EventOrderDynamic, IconSubsystem->IsIconVisible() ? 1 : 0, IconSubsystem->GetRequestCount());
+
+		IconSubsystem->Release(EventOrderHandle);
+		UE_LOG(LogLoadingFXProto, Display, TEXT("[EventOrder]   after releasing that request: IsIconVisible=%d, requests=%d (expect 0, 0)"),
+			IconSubsystem->IsIconVisible() ? 1 : 0, IconSubsystem->GetRequestCount());
+	} });
+
+	SequenceSteps.Add({ 0.5f, [bQuitWhenDone]()
+	{
+		UE_LOG(LogLoadingFXProto, Display, TEXT("[EventOrder] finished"));
+		if (bQuitWhenDone)
+		{
+			FPlatformMisc::RequestExit(false, TEXT("[EventOrder]"));
+		}
+	} });
+
+	StartSequence();
+}
+
+void ULoadingFXProtoSubsystem::RecordDynamicVisibilityEvent(bool bVisible)
+{
+	EventOrderDynamic += bVisible ? TEXT(" true") : TEXT(" false");
 }
 
 void ULoadingFXProtoSubsystem::StartSectionCase(const FString& Description)
