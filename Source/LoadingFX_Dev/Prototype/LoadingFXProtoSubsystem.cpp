@@ -337,6 +337,36 @@ namespace LoadingFXProto
 		return Handle;
 	}
 
+	/**
+	 * LFXProto.Loader: runs Call with IconShowDelay and IconMinimumDisplayTime at 0 and a listener of the loading icon's
+	 * show event that releases every load, as the steps of issue #32 do. The Bridge's Acquire then shows the icon, and
+	 * the load is released, inside the load call.
+	 */
+	void CallWithLoadsReleasedOnIconShow(ULoadingFXIconSubsystem& IconSubsystem, ULoadingFXLoaderSubsystem& Loader, TFunctionRef<void()> Call)
+	{
+		ULoadingFXSettings* Settings = GetMutableDefault<ULoadingFXSettings>();
+		const float SavedShowDelay = Settings->IconShowDelay;
+		const float SavedMinimumDisplayTime = Settings->IconMinimumDisplayTime;
+		Settings->IconShowDelay = 0.0f;
+		Settings->IconMinimumDisplayTime = 0.0f;
+
+		bool bReleased = false;
+		const FDelegateHandle ListenerHandle = IconSubsystem.OnVisibilityChangedNative.AddLambda([&Loader, &bReleased](bool bVisible)
+		{
+			if (bVisible && !bReleased)
+			{
+				bReleased = true;
+				UE_LOG(LogLoadingFXProto, Display, TEXT("[Loader]   the icon appeared inside the load call: releasing every load"));
+				Loader.ReleaseAll();
+			}
+		});
+		Call();
+		IconSubsystem.OnVisibilityChangedNative.Remove(ListenerHandle);
+
+		Settings->IconShowDelay = SavedShowDelay;
+		Settings->IconMinimumDisplayTime = SavedMinimumDisplayTime;
+	}
+
 	/** LFXProto.Loader: a bundled material by name. The test expects them not to be loaded yet (M_LoadingDotRing is the preloaded icon). */
 	FSoftObjectPath LoaderMaterial(const TCHAR* Name)
 	{
@@ -1958,7 +1988,7 @@ void ULoadingFXProtoSubsystem::RunLoaderTest(bool bQuitWhenDone)
 
 	SequenceSteps.Add({ 0.5f, [this, MainPaths]()
 	{
-		StartLoaderCase(TEXT("1/13 async: 4 materials, a missing path and a null entry"));
+		StartLoaderCase(TEXT("1/15 async: 4 materials, a missing path and a null entry"));
 		LoaderHandles[0] = LoadAsyncForTest(MainPaths, TEXT("LFXProto.Loader 1"), nullptr, false);
 		ReportLoaderState(TEXT("after the call"), LoaderHandles[0], TEXT("active=1 in progress=1, nothing fired inside the call"));
 	} });
@@ -1973,14 +2003,14 @@ void ULoadingFXProtoSubsystem::RunLoaderTest(bool bQuitWhenDone)
 
 	SequenceSteps.Add({ 0.2f, [this]()
 	{
-		StartLoaderCase(TEXT("2/13 async: a material that is already loaded (held by load 1)"));
+		StartLoaderCase(TEXT("2/15 async: a material that is already loaded (held by load 1)"));
 		LoaderHandles[1] = LoadAsyncForTest({ LoaderMaterial(TEXT("M_LoadingSpokes")) }, TEXT("LFXProto.Loader 2"), nullptr, false);
 		ReportLoaderState(TEXT("after the call"), LoaderHandles[1], TEXT("in progress=1: it completes on a later frame, not inside the call"));
 	} });
 
 	SequenceSteps.Add({ 0.5f, [this, Loader, FirstLoadAssets]()
 	{
-		StartLoaderCase(TEXT("3/13 release loads 1 and 2, then GC"));
+		StartLoaderCase(TEXT("3/15 release loads 1 and 2, then GC"));
 		FLoadingFXLoadHandle StaleCopy = LoaderHandles[0];
 		const bool bReleased1 = Loader->Release(LoaderHandles[0]);
 		const bool bReleased2 = Loader->Release(LoaderHandles[1]);
@@ -1992,7 +2022,7 @@ void ULoadingFXProtoSubsystem::RunLoaderTest(bool bQuitWhenDone)
 
 	SequenceSteps.Add({ 0.5f, [this]()
 	{
-		StartLoaderCase(TEXT("4/13 async: empty request"));
+		StartLoaderCase(TEXT("4/15 async: empty request"));
 		LoaderHandles[0] = LoadAsyncForTest({}, TEXT("LFXProto.Loader 4"), nullptr, false);
 	} });
 
@@ -2001,7 +2031,7 @@ void ULoadingFXProtoSubsystem::RunLoaderTest(bool bQuitWhenDone)
 		ReportLoaderState(TEXT("0.5 s later"), LoaderHandles[0], TEXT("active=1 in progress=0 completed=1: (none), after the call returned (on the next core ticker pass, which can be the same frame)"));
 		Loader->Release(LoaderHandles[0]);
 
-		StartLoaderCase(TEXT("5/13 async: release right after the call (cancel)"));
+		StartLoaderCase(TEXT("5/15 async: release right after the call (cancel)"));
 		LoaderHandles[0] = LoadAsyncForTest({ LoaderMaterial(TEXT("M_LoadingSegments")), LoaderMaterial(TEXT("M_LoadingHourglass")) }, TEXT("LFXProto.Loader 5"), nullptr, false);
 		Loader->Release(LoaderHandles[0]);
 		ReportLoaderState(TEXT("right after the release"), LoaderHandles[0], TEXT("active=0 canceled=1 completed=0"));
@@ -2013,7 +2043,7 @@ void ULoadingFXProtoSubsystem::RunLoaderTest(bool bQuitWhenDone)
 
 	SequenceSteps.Add({ 0.2f, [this]()
 	{
-		StartLoaderCase(TEXT("6/13 async with an owner actor that is destroyed after the load completes"));
+		StartLoaderCase(TEXT("6/15 async with an owner actor that is destroyed after the load completes"));
 		AActor* Owner = GetWorld() ? GetWorld()->SpawnActor<AActor>() : nullptr;
 		LoaderOwner = Owner;
 		LoaderHandles[0] = LoadAsyncForTest({ LoaderMaterial(TEXT("M_LoadingDualArc")) }, TEXT("LFXProto.Loader 6"), Owner, false);
@@ -2033,7 +2063,7 @@ void ULoadingFXProtoSubsystem::RunLoaderTest(bool bQuitWhenDone)
 
 	SequenceSteps.Add({ 0.5f, [this, Loader]()
 	{
-		StartLoaderCase(TEXT("7/13 sync without the icon flag, icon not requested"));
+		StartLoaderCase(TEXT("7/15 sync without the icon flag, icon not requested"));
 		TArray<UObject*> Loaded;
 		LoaderHandles[0] = Loader->LoadAssetsSync({ LoaderMaterial(TEXT("M_LoadingBoxes")) }, TEXT("LFXProto.Loader 7"), nullptr, false, Loaded);
 		UE_LOG(LogLoadingFXProto, Display, TEXT("%s   returned at %.2fs: %s, active=%d (expect M_LoadingBoxes, 1; ended with blocking section=1 MoviePlayer playing=0)"),
@@ -2043,7 +2073,7 @@ void ULoadingFXProtoSubsystem::RunLoaderTest(bool bQuitWhenDone)
 
 	SequenceSteps.Add({ 0.5f, [this, Loader, IconSubsystem]()
 	{
-		StartLoaderCase(TEXT("8/13 sync without the icon flag while the icon is visible, +1.5 s simulated"));
+		StartLoaderCase(TEXT("8/15 sync without the icon flag while the icon is visible, +1.5 s simulated"));
 		LoaderIconHandle = LoadingFXProto::AcquireWithoutShowDelay(*IconSubsystem, TEXT("LFXProto.Loader 8"));
 		LoaderSimulatedSyncSeconds = 1.5f;
 		TArray<UObject*> Loaded;
@@ -2056,7 +2086,7 @@ void ULoadingFXProtoSubsystem::RunLoaderTest(bool bQuitWhenDone)
 
 	SequenceSteps.Add({ 0.5f, [this, Loader, IconSubsystem]()
 	{
-		StartLoaderCase(TEXT("9/13 sync with the icon flag, icon not requested before, +1.5 s simulated"));
+		StartLoaderCase(TEXT("9/15 sync with the icon flag, icon not requested before, +1.5 s simulated"));
 		LoaderSimulatedSyncSeconds = 1.5f;
 		TArray<UObject*> Loaded;
 		LoaderHandles[0] = Loader->LoadAssetsSync({ LoaderMaterial(TEXT("M_LoadingArc")) }, TEXT("LFXProto.Loader 9"), nullptr, true, Loaded);
@@ -2067,7 +2097,7 @@ void ULoadingFXProtoSubsystem::RunLoaderTest(bool bQuitWhenDone)
 
 	SequenceSteps.Add({ 1.0f, [this, IconSubsystem]()
 	{
-		StartLoaderCase(TEXT("10/13 async with the icon flag"));
+		StartLoaderCase(TEXT("10/15 async with the icon flag"));
 		LoaderHandles[0] = LoadAsyncForTest({ LoaderMaterial(TEXT("M_LoadingSegments")) }, TEXT("LFXProto.Loader 10"), nullptr, true);
 		UE_LOG(LogLoadingFXProto, Display, TEXT("%s   icon requests=%d right after the call (expect 1; 0 by the completion)"), Tag, IconSubsystem->GetRequestCount());
 	} });
@@ -2075,7 +2105,7 @@ void ULoadingFXProtoSubsystem::RunLoaderTest(bool bQuitWhenDone)
 	{
 		Loader->Release(LoaderHandles[0]);
 
-		StartLoaderCase(TEXT("11/13 Blueprint sync: one asset and two classes (a Blueprint class and a native class)"));
+		StartLoaderCase(TEXT("11/15 Blueprint sync: one asset and two classes (a Blueprint class and a native class)"));
 		const TArray<TSoftObjectPtr<UObject>> Assets = { TSoftObjectPtr<UObject>(LoaderMaterial(TEXT("M_LoadingComet"))) };
 		const TArray<TSoftClassPtr<UObject>> Classes =
 		{
@@ -2092,7 +2122,7 @@ void ULoadingFXProtoSubsystem::RunLoaderTest(bool bQuitWhenDone)
 
 	SequenceSteps.Add({ 0.5f, [this]()
 	{
-		StartLoaderCase(TEXT("12/13 Load Assets Async action: one asset and one class, owned by this subsystem"));
+		StartLoaderCase(TEXT("12/15 Load Assets Async action: one asset and one class, owned by this subsystem"));
 		ULoadingFXLoadAssetsAsyncAction* Action = ULoadingFXLoadAssetsAsyncAction::LoadAssetsAsync(GetGameInstance(),
 			{ TSoftObjectPtr<UObject>(LoaderMaterial(TEXT("M_LoadingDotRow"))) },
 			{ TSoftClassPtr<UObject>(FSoftObjectPath(LoadingFXProto::LoaderBlueprintClassPath)) },
@@ -2107,7 +2137,7 @@ void ULoadingFXProtoSubsystem::RunLoaderTest(bool bQuitWhenDone)
 
 	SequenceSteps.Add({ 1.0f, [this]()
 	{
-		StartLoaderCase(TEXT("13/13 Load Assets Async action canceled right after activation"));
+		StartLoaderCase(TEXT("13/15 Load Assets Async action canceled right after activation"));
 		ULoadingFXLoadAssetsAsyncAction* Action = ULoadingFXLoadAssetsAsyncAction::LoadAssetsAsync(GetGameInstance(),
 			{ TSoftObjectPtr<UObject>(LoaderMaterial(TEXT("M_LoadingHourglass"))) }, {}, TEXT("LFXProto.Loader 13"), this, false);
 		Action->OnProgress.AddDynamic(this, &ThisClass::HandleLoaderActionProgress);
@@ -2119,13 +2149,51 @@ void ULoadingFXProtoSubsystem::RunLoaderTest(bool bQuitWhenDone)
 			Tag, LoaderCanceledCount, LoaderCompletedCount, Action->IsActive() ? 1 : 0);
 	} });
 
-	SequenceSteps.Add({ 1.0f, [this, Loader, bQuitWhenDone]()
+	SequenceSteps.Add({ 1.0f, [this, Loader]()
 	{
 		UE_LOG(LogLoadingFXProto, Display, TEXT("%s   1 s later: canceled=%d completed=%d (expect 1, 0). Active loads (expect one: load 12, owned by this subsystem):"),
 			Tag, LoaderCanceledCount, LoaderCompletedCount);
 		Loader->DumpLoads();
 		Loader->ReleaseAll();
 		UE_LOG(LogLoadingFXProto, Display, TEXT("%s   after ReleaseAll (expect none):"), Tag);
+		Loader->DumpLoads();
+	} });
+
+	// Issue #32: with no load left, the listener's ReleaseAll releases only the load of the call.
+	SequenceSteps.Add({ 0.5f, [this, Loader, IconSubsystem]()
+	{
+		StartLoaderCase(TEXT("14/15 async with the icon flag, released from the icon's show event inside the call (no show delay)"));
+		LoadingFXProto::CallWithLoadsReleasedOnIconShow(*IconSubsystem, *Loader, [this]()
+		{
+			LoaderHandles[0] = LoadAsyncForTest({ LoaderMaterial(TEXT("M_LoadingGooey")) }, TEXT("LFXProto.Loader 14"), nullptr, true);
+		});
+		UE_LOG(LogLoadingFXProto, Display, TEXT("%s   after the call: active=%d canceled=%d, icon visible=%d requests=%d, blocking section=%d (expect 0, 0, 0 0, 0: the Bridge released its request, and the cancel callback waits for a later tick)"),
+			Tag, Loader->IsHandleActive(LoaderHandles[0]) ? 1 : 0, LoaderCanceledCount, IconSubsystem->IsIconVisible() ? 1 : 0,
+			IconSubsystem->GetRequestCount(), IconSubsystem->IsInBlockingSection() ? 1 : 0);
+	} });
+	SequenceSteps.Add({ 0.5f, [this]()
+	{
+		ReportLoaderState(TEXT("0.5 s later"), LoaderHandles[0], TEXT("active=0 completed=0 canceled=1: canceled once, not inside the call"));
+	} });
+
+	SequenceSteps.Add({ 0.2f, [this, Loader, IconSubsystem]()
+	{
+		StartLoaderCase(TEXT("15/15 sync with the icon flag, released from the icon's show event inside the call (no show delay)"));
+		TArray<UObject*> Loaded;
+		LoadingFXProto::CallWithLoadsReleasedOnIconShow(*IconSubsystem, *Loader, [this, Loader, &Loaded]()
+		{
+			LoaderHandles[0] = Loader->LoadAssetsSync({ LoaderMaterial(TEXT("M_LoadingMorph")) }, TEXT("LFXProto.Loader 15"), nullptr, true, Loaded);
+		});
+		const IGameMoviePlayer* MoviePlayer = GetMoviePlayer();
+		UE_LOG(LogLoadingFXProto, Display, TEXT("%s   returned at %.2fs: handle valid=%d, %s, icon visible=%d requests=%d, blocking section=%d MoviePlayer playing=%d (expect 0, null, 0 0, 0 0: no section for the released load, so no end-of-frame warning follows)"),
+			Tag, LoaderCaseSeconds(), LoaderHandles[0].IsValid() ? 1 : 0, *LoadingFXProto::DescribeObjects(Loaded), IconSubsystem->IsIconVisible() ? 1 : 0,
+			IconSubsystem->GetRequestCount(), IconSubsystem->IsInBlockingSection() ? 1 : 0, MoviePlayer && MoviePlayer->IsMovieCurrentlyPlaying() ? 1 : 0);
+	} });
+
+	SequenceSteps.Add({ 0.5f, [this, Loader, IconSubsystem, bQuitWhenDone]()
+	{
+		UE_LOG(LogLoadingFXProto, Display, TEXT("%s   icon requests=%d, blocking section=%d (expect 0, 0). Active loads (expect none):"),
+			Tag, IconSubsystem->GetRequestCount(), IconSubsystem->IsInBlockingSection() ? 1 : 0);
 		Loader->DumpLoads();
 
 		Loader->OnLoadStartedNative.Remove(LoaderStartedHandle);

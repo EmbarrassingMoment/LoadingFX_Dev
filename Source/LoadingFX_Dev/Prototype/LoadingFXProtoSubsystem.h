@@ -68,8 +68,9 @@ enum class ELoadingFXProtoShowcaseSet : uint8
  *                                 and a release from inside LoadMap after the delay.
  *   LFXProto.Loader [quit]        Check the asset loader and the Bridge: async loads (progress, results, retention across GC,
  *                                 release, already loaded, empty, cancel, owner), sync loads with and without the loading icon
- *                                 (the blocking section), the Blueprint sync function and the Load Assets Async action. Run it
- *                                 in a fresh process: it expects its materials not to be loaded yet.
+ *                                 (the blocking section), the Blueprint sync function, the Load Assets Async action, and an
+ *                                 async and a sync load released from the icon's show event inside the load call. Run it in
+ *                                 a fresh process: it expects its materials not to be loaded yet.
  *   LFXProto.BlockingSection [quit]  Check the blocking section through its UFunctions, as Blueprint calls them: Begin / End in
  *                                 the world tick, a Begin without End there and later in the frame (ended at the end of the
  *                                 frame), the next section taking over again, a nested sync load, Begin / End inside a
