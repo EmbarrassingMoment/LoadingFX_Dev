@@ -93,7 +93,8 @@ public:
 	/**
 	 * Releases a request and invalidates the handle. Once no request is left, the icon hides when it has been shown
 	 * for the minimum display time, or never appears if the show delay is not over yet. Returns false if the handle
-	 * was not active (already released, or never issued).
+	 * was not active (already released, or never issued). The handle is invalidated before the icon hides, so a
+	 * listener of OnVisibilityChanged may store a new request in the same variable.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LoadingFX", meta = (DisplayName = "Release Loading Icon"))
 	bool Release(UPARAM(ref) FLoadingFXIconHandle& Handle);

@@ -232,9 +232,11 @@ bool ULoadingFXLoaderSubsystem::Release(FLoadingFXLoadHandle& Handle)
 		return false;
 	}
 
-	const bool bReleased = ReleaseInternal(Handle.Id, TEXT("Release"));
+	// Invalidated before the release, which may cancel the load: its OnCanceled (or a listener of OnLoadEndedNative) may
+	// store a new load in the variable passed here, and that handle must survive.
+	const int32 Id = Handle.Id;
 	Handle.Invalidate();
-	return bReleased;
+	return ReleaseInternal(Id, TEXT("Release"));
 }
 
 void ULoadingFXLoaderSubsystem::ReleaseAll()

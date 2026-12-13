@@ -270,9 +270,11 @@ bool ULoadingFXIconSubsystem::Release(FLoadingFXIconHandle& Handle)
 		return false;
 	}
 
-	const bool bReleased = ReleaseInternal(Handle.Id, TEXT("Release"));
+	// Invalidated before the release, which may hide the icon: a listener of OnVisibilityChanged may store a new request
+	// in the variable passed here, and that handle must survive.
+	const int32 Id = Handle.Id;
 	Handle.Invalidate();
-	return bReleased;
+	return ReleaseInternal(Id, TEXT("Release"));
 }
 
 void ULoadingFXIconSubsystem::ReleaseAll()

@@ -79,6 +79,9 @@ enum class ELoadingFXProtoShowcaseSet : uint8
  *                                 section must not take over. The OnClicked case also checks that the button keeps the focus.
  *   LFXProto.RemoveAllWidgets [quit]  Check that the loading icon comes back after the Remove All Widgets node clears the
  *                                 viewport while the icon is shown, and that it still hides and shows afterwards.
+ *   LFXProto.Handles [quit]       Check that Release leaves alone a new handle that a callback it sets off stores in the
+ *                                 variable being released (issue #33): the icon's hide event acquiring again, and a load's
+ *                                 OnCanceled loading again. Then an ordinary release of each still invalidates the variable.
  *   LFXProto.ClickButton Name[+Name...] [ShotDelay] [quit]  Click the UMG buttons named Name (widgets in a Blueprint's widget tree,
  *                                 such as the sample's BlockingTaskButton) through FSlateApplication, one a second, and log how
  *                                 long each OnClicked took. Saves Saved/Screenshots/LFXProto_Click.png ShotDelay seconds after
@@ -112,6 +115,7 @@ public:
 	void RunLoaderTest(bool bQuitWhenDone);
 	void RunBlockingSectionTest(bool bQuitWhenDone);
 	void RunRemoveAllWidgetsTest(bool bQuitWhenDone);
+	void RunHandlesTest(bool bQuitWhenDone);
 	void RunClickButton(const FString& ButtonNames, float ShotDelay, bool bQuitWhenDone);
 
 private:
@@ -237,6 +241,10 @@ private:
 	float LoaderSimulatedSyncSeconds = 0.0f;
 	FDelegateHandle LoaderStartedHandle;
 	FDelegateHandle LoaderEndedHandle;
+
+	/** LFXProto.Handles: the variables passed to Release, which its callbacks store new handles in. */
+	FLoadingFXIconHandle HandlesTestIconHandle;
+	FLoadingFXLoadHandle HandlesTestLoadHandle;
 
 	/** LFXProto.BlockingSection state. */
 	double SectionCaseStartSeconds = 0.0;

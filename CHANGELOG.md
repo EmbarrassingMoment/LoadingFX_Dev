@@ -19,6 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 - With `IconShowDelay` at 0, a load with *Show Loading Icon* that a listener of `OnVisibilityChanged` released as the icon appeared left the icon requested, and so on screen, until *Release All Loading Icon Requests*. A sync load also started a blocking section that nothing ended until the end of the frame, with a warning. The icon request now goes with the load, and no section is started for it.
 - *On Canceled* of *Load Assets Async* (and the C++ `OnCanceled`) fired inside the load call when the load was released there, by a listener of the icon's show event or of `OnLoadStartedNative`. It now fires after the call returns, as the other callbacks always did.
+- *Release Loading Icon* and *Release Loaded Assets* invalidated the handle variable after the release, so a new handle that something set off by the release stored in the same variable was overwritten: an `OnVisibilityChanged` event that acquired the icon again as it hid, or an *On Canceled* (or C++ `OnCanceled`) that started the load again. That request or load was left with no handle to release it. The variable is now invalidated first.
 
 ## [1.1.0] - 2026-12-02
 
