@@ -150,9 +150,10 @@ public:
 
 	/**
 	 * Fires when the icon appears (after the show delay) or hides (after the last release and the minimum display time).
-	 * A listener may acquire or release. If that shows or hides the icon, the new event follows once every listener has
-	 * had the current one, so the events always alternate and the last one matches IsIconVisible. While a listener
-	 * runs, IsIconVisible already reports such a change.
+	 * A listener may acquire or release, and IsIconVisible reports what that did at once. Once the current event has
+	 * reached every listener, the next one reports the icon's state if it differs, so the events alternate and the last
+	 * one matches IsIconVisible; a show and a hide that cancel out in the meantime send nothing. Listeners that change
+	 * the icon again on every event never settle: they are stopped after 100 events in a row, with a warning.
 	 */
 	UPROPERTY(BlueprintAssignable, Category = "LoadingFX")
 	FLoadingFXIconVisibilityChanged OnVisibilityChanged;
@@ -246,9 +247,8 @@ private:
 	bool bIconVisible = false;
 	double IconShownAtSeconds = 0.0;
 
-	/** True while NotifyVisibilityChanged broadcasts; the events raised meanwhile wait in QueuedVisibilityEvents. */
+	/** True while NotifyVisibilityChanged broadcasts; a show or hide meanwhile is reported after the current event. */
 	bool bBroadcastingVisibility = false;
-	TArray<bool> QueuedVisibilityEvents;
 
 	/** Registered only while the first request waits for the show delay; shows the icon at PendingShowAtSeconds. */
 	FTSTicker::FDelegateHandle PendingShowTickerHandle;

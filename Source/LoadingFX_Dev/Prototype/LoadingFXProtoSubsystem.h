@@ -84,7 +84,9 @@ enum class ELoadingFXProtoShowcaseSet : uint8
  *                                 OnCanceled loading again. Then an ordinary release of each still invalidates the variable.
  *   LFXProto.EventOrder [quit]    Check that the icon's visibility events reach every listener, native and Blueprint, in the
  *                                 order they happened when a native listener hides the icon on the show event (issue #34) or
- *                                 shows it again on the hide event.
+ *                                 shows it again on the hide event, or a Blueprint listener hides it on the show event; that a
+ *                                 hide listener behind a scoped guard that acquires and releases a request runs once; and that
+ *                                 listeners which never settle are stopped after 100 events in a row, with a warning.
  *   LFXProto.ClickButton Name[+Name...] [ShotDelay] [quit]  Click the UMG buttons named Name (widgets in a Blueprint's widget tree,
  *                                 such as the sample's BlockingTaskButton) through FSlateApplication, one a second, and log how
  *                                 long each OnClicked took. Saves Saved/Screenshots/LFXProto_Click.png ShotDelay seconds after
@@ -124,6 +126,9 @@ public:
 	/** LFXProto.EventOrder: records the Blueprint visibility event (a dynamic delegate, so it needs a UFUNCTION). */
 	UFUNCTION()
 	void RecordDynamicVisibilityEvent(bool bVisible);
+	/** LFXProto.EventOrder: a Blueprint-side listener that releases every icon request on the show event. */
+	UFUNCTION()
+	void ReleaseAllOnShowEvent(bool bVisible);
 	void RunClickButton(const FString& ButtonNames, float ShotDelay, bool bQuitWhenDone);
 
 private:

@@ -63,7 +63,7 @@ Icon->Release(Handle);   // takes the handle by reference and invalidates it
 | `IsIconVisible()` | True while the icon is **on screen**: from the end of the show delay until it hides after the minimum display time. |
 | `GetRequestCount()` | Active requests, including those still waiting for the show delay. |
 | `IsHandleActive(Handle)` | True if that request has not been released. `FLoadingFXIconHandle::IsValid()` only says the copy was issued and not released through itself. |
-| `OnVisibilityChanged(bool bVisible)` (Blueprint-assignable) / `OnVisibilityChangedNative` (C++, fires first) | Fires when the icon appears or hides, i.e. what is on screen, not the request count. A listener may acquire or release; if that shows or hides the icon, the new event follows once every listener has had the current one, so the last event always matches `IsIconVisible()`. |
+| `OnVisibilityChanged(bool bVisible)` (Blueprint-assignable) / `OnVisibilityChangedNative` (C++, fires first) | Fires when the icon appears or hides, i.e. what is on screen, not the request count. A listener may acquire or release: once every listener has had the current event, the next one reports the icon's state if it changed, so the last event always matches `IsIconVisible()` (a show and a hide that cancel out in between send nothing). |
 | `BeginBlockingSection(FName Reason)` / `EndBlockingSection()` / `IsInBlockingSection()` (*Begin Blocking Section* / *End Blocking Section* / *Is In Blocking Section*) | Mark game-thread-blocking work so the icon keeps animating through it (see below). Nested sections are counted. End a section in the frame it began; one still open at the end of the frame is ended then, with a warning. |
 | `FLoadingFXBlockingScope(const UObject* WorldContextObject, FName Reason)` (C++ only) | RAII form of a blocking section. Prefer it. |
 
@@ -284,6 +284,7 @@ Never depend on `LoadingFXBridge`; it has no API.
 - **An `Owner` from the level being left** releases the request right after the travel (see *Map travel*).
 - **A blocking section left open** (a branch that skips *End Blocking Section*, or a *Delay* before it) is ended at the end of the frame with a warning; the work after that point is not covered. Fix the graph so that every path reaches End in the same frame.
 - **Blocking work in a widget's *Event Tick*** freezes the icon and logs `called inside the Slate tick`: MoviePlayer cannot draw there (see *Map travel and blocking loads*). Move the work out of the widget's Tick.
+- **A visibility listener that undoes every event** (acquires on the hide event and releases on the show event, or the reverse) never settles once both delays are 0. The plugin stops after 100 events in a row and logs `Listeners of OnVisibilityChanged showed or hid the loading icon again on each of 100 visibility events in a row`; the last event then does not match `IsIconVisible()`. React to one direction only, or keep the request instead of releasing and acquiring again.
 - **`IsIconVisible` is false within the show delay** although the icon is requested; use `GetRequestCount` to know whether it is requested.
 - **A spinner in your own widget freezes during blocking loads**; only the loading icon keeps moving.
 
