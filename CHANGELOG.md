@@ -15,6 +15,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - `M_LoadingRingFill`: a progress ring, the determinate material in spinner form. A ring fills clockwise to `Progress`, with the percentage in its middle and the same sheen as `M_LoadingBarFill`. The number is rounded down, so it reads 100 % only once the load is done. Use it in the *LoadingFX Progress Bar* widget at a square size; `PercentSize` and `PercentOpacity` size or hide the number.
 - `MF_SdHexagon2D`: the distance to a regular hexagon (iq's `sdHexagon`), for custom materials.
 
+### Fixed
+
+- With `IconShowDelay` at 0, a load with *Show Loading Icon* that a listener of `OnVisibilityChanged` released as the icon appeared left the icon requested, and so on screen, until *Release All Loading Icon Requests*. A sync load also started a blocking section that nothing ended until the end of the frame, with a warning. The icon request now goes with the load, and no section is started for it.
+- *On Canceled* of *Load Assets Async* (and the C++ `OnCanceled`) fired inside the load call when the load was released there, by a listener of the icon's show event or of `OnLoadStartedNative`. It now fires after the call returns, as the other callbacks always did.
+
 ## [1.1.0] - 2026-12-02
 
 ### Added

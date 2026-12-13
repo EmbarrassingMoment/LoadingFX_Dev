@@ -101,7 +101,8 @@ public:
 	/**
 	 * Starts loading Paths in the background and returns the handle of this load.
 	 * OnCompleted fires once every asset has loaded or failed, OnProgressChanged as each one finishes, and OnCanceled
-	 * if the load is released first. None of them fires inside this call, even when everything is already in memory.
+	 * if the load is released first. None of them fires inside this call, even when everything is already in memory or
+	 * the load is released inside it (by a listener of OnLoadStartedNative, for example).
 	 * Reason is for logs and LoadingFX.Loader.Dump. With an Owner, the load is released when Owner is destroyed.
 	 */
 	FLoadingFXLoadHandle LoadAssetsAsync(
@@ -173,7 +174,11 @@ public:
 	 */
 	FLoadingFXLoadEventNative OnLoadStartedNative;
 
-	/** Fires when any load completes, or is released while still in flight (Info.bCanceled). Releasing a completed load fires nothing. */
+	/**
+	 * Fires when any load completes, or is released while still in flight (Info.bCanceled). Releasing a completed load
+	 * fires nothing. A release fires it at once, also inside LoadAssetsAsync, where the load's OnCanceled waits for the
+	 * next tick.
+	 */
 	FLoadingFXLoadEventNative OnLoadEndedNative;
 
 	/** Logs the active loads (LoadingFX.Loader.Dump). */
@@ -192,9 +197,9 @@ private:
 		bool bShowLoadingIcon = false;
 		/** True until the load completes; a load released before that is canceled. */
 		bool bInProgress = true;
-		/** True while RequestAsyncLoad runs, so a completion that comes back inside it is deferred. */
-		bool bRequesting = false;
-		bool bCompletedDuringRequest = false;
+		/** True until LoadAssetsAsync returns, so a completion or a cancel inside that call runs its callback later. */
+		bool bInLoadCall = false;
+		bool bCompletedInLoadCall = false;
 		float ReportedProgress = 0.0f;
 		double StartedAtSeconds = 0.0;
 		/** Keeps the loaded assets referenced. Null if there was nothing valid to load. */
@@ -219,9 +224,21 @@ private:
 	/** The loaded asset of each requested path, in request order (null where a load failed). Warns once about failures. */
 	TArray<UObject*> ResolveLoadedAssets(const FLoad& Load) const;
 
-	/** Completes a load on the next tick of the core ticker instead of now (see LoadAssetsAsync). */
+	/** A callback that may not run inside LoadAssetsAsync (see its comment), kept for the next tick of the core ticker. */
+	struct FDeferredCallback
+	{
+		int32 Id = 0;
+		/** Set for a load released inside its LoadAssetsAsync call: the load is gone, and only its OnCanceled is left to run. */
+		bool bCanceled = false;
+		FLoadingFXLoadCanceled OnCanceled;
+	};
+
+	/** Completes a load on the next tick of the core ticker instead of now. */
 	void QueueDeferredCompletion(int32 Id);
-	bool TickDeferredCompletions(float DeltaTime);
+	/** Calls the OnCanceled of a released load on the next tick of the core ticker instead of now. */
+	void QueueDeferredCancel(int32 Id, FLoadingFXLoadCanceled&& OnCanceled);
+	void QueueDeferredCallback(FDeferredCallback&& Callback);
+	bool TickDeferredCallbacks(float DeltaTime);
 
 	bool ReleaseInternal(int32 Id, const TCHAR* Context);
 	bool TickOwnerWatch(float DeltaTime);
@@ -232,9 +249,9 @@ private:
 	TArray<FLoad> Loads;
 	int32 NextLoadId = 1;
 
-	/** Registered only while some completion waits for the next tick. */
-	TArray<int32> DeferredCompletionIds;
-	FTSTicker::FDelegateHandle DeferredCompletionTickerHandle;
+	/** In the order they were queued. The ticker is registered only while some callback waits. */
+	TArray<FDeferredCallback> DeferredCallbacks;
+	FTSTicker::FDelegateHandle DeferredCallbackTickerHandle;
 
 	/** Registered only while some load has an owner to watch. */
 	FTSTicker::FDelegateHandle OwnerWatchTickerHandle;
