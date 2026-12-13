@@ -148,6 +148,8 @@ public:
 	/**
 	 * Releases a load and invalidates the handle, so its assets can be unloaded by the next garbage collection unless
 	 * something else references them. A load still in flight is canceled. Returns false if the handle was not active.
+	 * The handle is invalidated before the load's OnCanceled runs, so that callback may store a new load in the same
+	 * variable.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LoadingFX", meta = (DisplayName = "Release Loaded Assets"))
 	bool Release(UPARAM(ref) FLoadingFXLoadHandle& Handle);

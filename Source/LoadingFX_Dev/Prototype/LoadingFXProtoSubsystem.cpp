@@ -662,6 +662,17 @@ namespace LoadingFXProto
 			}
 		}));
 
+	static FAutoConsoleCommandWithWorldAndArgs HandlesCommand(
+		TEXT("LFXProto.Handles"),
+		TEXT("Verification prototype: check that a handle stored by a callback of Release, in the variable being released, survives the Release (icon and loader). Args: [quit]"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			if (ULoadingFXProtoSubsystem* Subsystem = FindSubsystem(World))
+			{
+				Subsystem->RunHandlesTest(Args.Contains(TEXT("quit")));
+			}
+		}));
+
 	static FAutoConsoleCommandWithWorldAndArgs ClickButtonCommand(
 		TEXT("LFXProto.ClickButton"),
 		TEXT("Verification prototype: click UMG buttons by name through FSlateApplication, one a second, log how long each OnClicked took and save a screenshot after the last. Args: Name[+Name...] [ShotDelay=1.5] [quit]"),
@@ -2595,6 +2606,104 @@ void ULoadingFXProtoSubsystem::RunRemoveAllWidgetsTest(bool bQuitWhenDone)
 		if (bQuitWhenDone)
 		{
 			FPlatformMisc::RequestExit(false, TEXT("[RemoveAll]"));
+		}
+	} });
+
+	StartSequence();
+}
+
+void ULoadingFXProtoSubsystem::RunHandlesTest(bool bQuitWhenDone)
+{
+	static const TCHAR* const Tag = TEXT("[Handles]");
+
+	ULoadingFXIconSubsystem* IconSubsystem = GetGameInstance()->GetSubsystem<ULoadingFXIconSubsystem>();
+	ULoadingFXLoaderSubsystem* Loader = GetGameInstance()->GetSubsystem<ULoadingFXLoaderSubsystem>();
+	if (!IconSubsystem || !Loader)
+	{
+		UE_LOG(LogLoadingFXProto, Warning, TEXT("%s ULoadingFXIconSubsystem or ULoadingFXLoaderSubsystem not found"), Tag);
+		return;
+	}
+	if (IconSubsystem->IsIconVisible() || IconSubsystem->GetRequestCount() > 0)
+	{
+		UE_LOG(LogLoadingFXProto, Warning, TEXT("%s the loading icon is in use: release its requests first (LoadingFX.Icon.Hide all)"), Tag);
+		return;
+	}
+
+	SequenceSteps.Reset();
+
+	// Issue #33: Release takes the handle by reference, and a callback it sets off may store a new handle in the same
+	// variable, as a Blueprint that starts again from an event does. That new handle must survive the Release.
+	SequenceSteps.Add({ 0.5f, [this, IconSubsystem]()
+	{
+		UE_LOG(LogLoadingFXProto, Display, TEXT("[Handles] 1/2 loading icon: a listener of the hide event acquires again into the variable being released"));
+		HandlesTestIconHandle = LoadingFXProto::AcquireWithoutShowDelay(*IconSubsystem, TEXT("LFXProto.Handles Old"));
+		const FLoadingFXIconHandle OldHandle = HandlesTestIconHandle;
+
+		bool bAcquiredAgain = false;
+		const FDelegateHandle ListenerHandle = IconSubsystem->OnVisibilityChangedNative.AddLambda([this, IconSubsystem, &bAcquiredAgain](bool bVisible)
+		{
+			if (!bVisible && !bAcquiredAgain)
+			{
+				bAcquiredAgain = true;
+				HandlesTestIconHandle = IconSubsystem->Acquire(TEXT("LFXProto.Handles New"));
+				UE_LOG(LogLoadingFXProto, Display, TEXT("[Handles]   the icon hid inside Release: acquired again into the same variable"));
+			}
+		});
+
+		// Without a minimum display time the last release hides the icon at once, inside the call.
+		ULoadingFXSettings* Settings = GetMutableDefault<ULoadingFXSettings>();
+		const float SavedMinimumDisplayTime = Settings->IconMinimumDisplayTime;
+		Settings->IconMinimumDisplayTime = 0.0f;
+		const bool bReleased = IconSubsystem->Release(HandlesTestIconHandle);
+		Settings->IconMinimumDisplayTime = SavedMinimumDisplayTime;
+		IconSubsystem->OnVisibilityChangedNative.Remove(ListenerHandle);
+
+		UE_LOG(LogLoadingFXProto, Display, TEXT("[Handles]   after Release: returned=%d, acquired again=%d, old request active=%d, variable valid=%d, variable active=%d, requests=%d (expect 1, 1, 0, 1, 1, 1; the variable read 0, 0 before the fix)"),
+			bReleased ? 1 : 0, bAcquiredAgain ? 1 : 0, IconSubsystem->IsHandleActive(OldHandle) ? 1 : 0,
+			HandlesTestIconHandle.IsValid() ? 1 : 0, IconSubsystem->IsHandleActive(HandlesTestIconHandle) ? 1 : 0, IconSubsystem->GetRequestCount());
+
+		const bool bReleasedAgain = IconSubsystem->Release(HandlesTestIconHandle);
+		UE_LOG(LogLoadingFXProto, Display, TEXT("[Handles]   after releasing the new request: returned=%d, variable valid=%d, requests=%d (expect 1, 0, 0)"),
+			bReleasedAgain ? 1 : 0, HandlesTestIconHandle.IsValid() ? 1 : 0, IconSubsystem->GetRequestCount());
+	} });
+
+	SequenceSteps.Add({ 0.5f, [this, Loader]()
+	{
+		UE_LOG(LogLoadingFXProto, Display, TEXT("[Handles] 2/2 asset loader: OnCanceled loads again into the variable being released"));
+		const TArray<FSoftObjectPath> Paths = { LoadingFXProto::LoaderMaterial(TEXT("M_LoadingComet")) };
+		const TSharedRef<int32> CancelCount = MakeShared<int32>(0);
+
+		HandlesTestLoadHandle = Loader->LoadAssetsAsync(Paths, TEXT("LFXProto.Handles Old"), nullptr, false,
+			FLoadingFXLoadCompleted(), FLoadingFXLoadProgressChanged(),
+			FLoadingFXLoadCanceled::CreateWeakLambda(this, [this, Loader, Paths, CancelCount](FLoadingFXLoadHandle)
+			{
+				++*CancelCount;
+				HandlesTestLoadHandle = Loader->LoadAssetsAsync(Paths, TEXT("LFXProto.Handles New"), nullptr, false,
+					FLoadingFXLoadCompleted(), FLoadingFXLoadProgressChanged(),
+					FLoadingFXLoadCanceled::CreateWeakLambda(this, [CancelCount](FLoadingFXLoadHandle) { ++*CancelCount; }));
+				UE_LOG(LogLoadingFXProto, Display, TEXT("[Handles]   the load was canceled inside Release: loaded again into the same variable"));
+			}));
+		const FLoadingFXLoadHandle OldHandle = HandlesTestLoadHandle;
+
+		// Released in the frame it started, so it is still in flight and Release cancels it.
+		const bool bInFlight = Loader->IsLoadInProgress(HandlesTestLoadHandle);
+		const bool bReleased = Loader->Release(HandlesTestLoadHandle);
+		UE_LOG(LogLoadingFXProto, Display, TEXT("[Handles]   after Release: in flight before=%d, returned=%d, canceled=%d, old load active=%d, variable valid=%d, variable active=%d (expect 1, 1, 1, 0, 1, 1; the variable read 0, 0 before the fix)"),
+			bInFlight ? 1 : 0, bReleased ? 1 : 0, *CancelCount, Loader->IsHandleActive(OldHandle) ? 1 : 0,
+			HandlesTestLoadHandle.IsValid() ? 1 : 0, Loader->IsHandleActive(HandlesTestLoadHandle) ? 1 : 0);
+
+		const bool bReleasedAgain = Loader->Release(HandlesTestLoadHandle);
+		UE_LOG(LogLoadingFXProto, Display, TEXT("[Handles]   after releasing the new load: returned=%d, canceled=%d, variable valid=%d (expect 1, 2, 0); no load named LFXProto.Handles below:"),
+			bReleasedAgain ? 1 : 0, *CancelCount, HandlesTestLoadHandle.IsValid() ? 1 : 0);
+		Loader->DumpLoads();
+	} });
+
+	SequenceSteps.Add({ 0.5f, [IconSubsystem, bQuitWhenDone]()
+	{
+		UE_LOG(LogLoadingFXProto, Display, TEXT("[Handles] finished: icon requests=%d (expect 0)"), IconSubsystem->GetRequestCount());
+		if (bQuitWhenDone)
+		{
+			FPlatformMisc::RequestExit(false, TEXT("[Handles]"));
 		}
 	} });
 
