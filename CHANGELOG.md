@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - `M_LoadingHoneycomb`: seven hexagons pop in one by one with a small overshoot, clockwise from the top and the center last, then shrink away in the same order. `Overshoot` sets the bounce (0 for none) and `PopFraction` how long each pop takes.
 - `M_LoadingRingFill`: a progress ring, the determinate material in spinner form. A ring fills clockwise to `Progress`, with the percentage in its middle and the same sheen as `M_LoadingBarFill`. The number is rounded down, so it reads 100 % only once the load is done. Use it in the *LoadingFX Progress Bar* widget at a square size; `PercentSize` and `PercentOpacity` size or hide the number.
 - `MF_SdHexagon2D`: the distance to a regular hexagon (iq's `sdHexagon`), for custom materials.
+- Unreal Engine 5.9: Fab now also offers a UE 5.9 package. Supported versions are now 5.5 to 5.9; the sample project stays on UE 5.5.
 
 ### Fixed
 

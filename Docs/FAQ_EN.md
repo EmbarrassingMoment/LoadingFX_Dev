@@ -70,7 +70,7 @@ No. Everything you need is available in Blueprint, and the plugin works in Bluep
 
 ### Q: Which engine versions are supported? Can I use UE 5.4 or earlier?
 
-UE 5.5 to 5.8, with one Fab package per version. Earlier versions are not supported: the bundled assets are saved with UE 5.5, and an older engine cannot load them.
+UE 5.5 to 5.9, with one Fab package per version. Earlier versions are not supported: the bundled assets are saved with UE 5.5, and an older engine cannot load them.
 
 ### Q: Which platforms are supported?
 

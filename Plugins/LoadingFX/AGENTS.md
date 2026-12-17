@@ -3,7 +3,7 @@
 This file is for AI coding agents (Claude Code, Codex, Cursor, Copilot, Gemini CLI, etc.) helping a developer **use** the LoadingFX plugin in their own Unreal Engine project. It describes the public API, the settings, the bundled materials and the rules to follow. It is not a guide for modifying the plugin itself.
 
 - Plugin version: see `VersionName` in `LoadingFX.uplugin`
-- Engine: Unreal Engine 5.5 – 5.8. Platforms: **Win64** (tested) and **Linux** (compiles, not yet run)
+- Engine: Unreal Engine 5.5 – 5.9. Platforms: **Win64** (tested) and **Linux** (compiles, not yet run)
 - Works in Blueprint-only and C++ projects; no C++ is needed for standard use
 - Full docs: https://github.com/EmbarrassingMoment/LoadingFX_Dev (README and FAQ in English and Japanese; the FAQ is `Docs/FAQ_EN.md`). The public headers under `Source/*/Public` are commented and are the reference for details.
 
