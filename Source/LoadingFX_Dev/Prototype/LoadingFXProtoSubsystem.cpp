@@ -580,7 +580,7 @@ namespace LoadingFXProto
 
 	static FAutoConsoleCommandWithWorldAndArgs ShowcaseCommand(
 		TEXT("LFXProto.Showcase"),
-		TEXT("Verification prototype: toggle a full-screen showcase of every bundled spinner material on black. Args: [Size=256] [ref] [spinners|bars] [only=Name+...] [plain] [shot] [quit]"),
+		TEXT("Verification prototype: toggle a full-screen showcase of every bundled spinner material on black. Args: [Size=256] [ref] [spinners|bars] [only=Name+...] [plain] [progress] [shot] [quit]"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
 			if (ULoadingFXProtoSubsystem* Subsystem = FindSubsystem(World))
@@ -603,7 +603,7 @@ namespace LoadingFXProto
 				const ELoadingFXProtoShowcaseSet Set = Args.Contains(TEXT("spinners")) ? ELoadingFXProtoShowcaseSet::Spinners
 					: Args.Contains(TEXT("bars")) ? ELoadingFXProtoShowcaseSet::Bars
 					: ELoadingFXProtoShowcaseSet::All;
-				Subsystem->RunShowcase(TileSize, Args.Contains(TEXT("ref")), Set, OnlyNames, Args.Contains(TEXT("plain")),
+				Subsystem->RunShowcase(TileSize, Args.Contains(TEXT("ref")), Set, OnlyNames, Args.Contains(TEXT("plain")), Args.Contains(TEXT("progress")),
 					Args.Contains(TEXT("shot")), Args.Contains(TEXT("quit")));
 			}
 		}));
@@ -1557,7 +1557,7 @@ void ULoadingFXProtoSubsystem::HideGallery()
 	GalleryRoot.Reset();
 }
 
-void ULoadingFXProtoSubsystem::RunShowcase(float TileSize, bool bShowReference, ELoadingFXProtoShowcaseSet Set, const TArray<FString>& OnlyNames, bool bPlain, bool bTakeScreenshot, bool bQuitWhenDone)
+void ULoadingFXProtoSubsystem::RunShowcase(float TileSize, bool bShowReference, ELoadingFXProtoShowcaseSet Set, const TArray<FString>& OnlyNames, bool bPlain, bool bAnimateProgress, bool bTakeScreenshot, bool bQuitWhenDone)
 {
 	if (ShowcaseRoot.IsValid() && !bTakeScreenshot && !bQuitWhenDone)
 	{
@@ -1566,7 +1566,7 @@ void ULoadingFXProtoSubsystem::RunShowcase(float TileSize, bool bShowReference, 
 	}
 
 	HideShowcase();
-	ShowShowcase(TileSize, bShowReference, Set, OnlyNames, bPlain);
+	ShowShowcase(TileSize, bShowReference, Set, OnlyNames, bPlain, bAnimateProgress);
 	if (!bTakeScreenshot && !bQuitWhenDone)
 	{
 		return;
@@ -1590,7 +1590,7 @@ void ULoadingFXProtoSubsystem::RunShowcase(float TileSize, bool bShowReference, 
 	StartSequence();
 }
 
-void ULoadingFXProtoSubsystem::ShowShowcase(float TileSize, bool bShowReference, ELoadingFXProtoShowcaseSet Set, const TArray<FString>& OnlyNames, bool bPlain)
+void ULoadingFXProtoSubsystem::ShowShowcase(float TileSize, bool bShowReference, ELoadingFXProtoShowcaseSet Set, const TArray<FString>& OnlyNames, bool bPlain, bool bAnimateProgress)
 {
 	if (ShowcaseRoot.IsValid())
 	{
@@ -1625,7 +1625,15 @@ void ULoadingFXProtoSubsystem::ShowShowcase(float TileSize, bool bShowReference,
 		{
 			continue;
 		}
-		Tiles.Add({ Material, Material->GetName(), bIsBar ? LoadingFXProto::BarAspectRatio : 1.0f });
+		UMaterialInterface* TileMaterial = Material;
+		float DefaultProgress = 0.0f;
+		if (bAnimateProgress && Material->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("Progress")), DefaultProgress))
+		{
+			UMaterialInstanceDynamic* ProgressMaterial = UMaterialInstanceDynamic::Create(Material, this);
+			ShowcaseProgressMaterials.Add(ProgressMaterial);
+			TileMaterial = ProgressMaterial;
+		}
+		Tiles.Add({ TileMaterial, Material->GetName(), bIsBar ? LoadingFXProto::BarAspectRatio : 1.0f });
 	}
 	UE_LOG(LogLoadingFXProto, Display, TEXT("[Showcase] %d materials at %.0f px, reference shapes=%d, plain=%d"),
 		Tiles.Num(), TileSize, bShowReference ? 1 : 0, bPlain ? 1 : 0);
@@ -1635,6 +1643,7 @@ void ULoadingFXProtoSubsystem::ShowShowcase(float TileSize, bool bShowReference,
 		.TileSize(TileSize)
 		.ShowReference(bShowReference)
 		.Plain(bPlain)
+		.ProgressMaterials(ObjectPtrDecay(ShowcaseProgressMaterials))
 		.Visibility(EVisibility::HitTestInvisible);
 	ViewportClient->AddViewportWidgetContent(ShowcaseRoot.ToSharedRef(), LoadingFXProto::ViewportOverlayZOrder + 2);
 }
@@ -1649,6 +1658,7 @@ void ULoadingFXProtoSubsystem::HideShowcase()
 		}
 	}
 	ShowcaseRoot.Reset();
+	ShowcaseProgressMaterials.Reset();
 }
 
 void ULoadingFXProtoSubsystem::RunPreloadTest(bool bTakeScreenshot, bool bQuitWhenDone)

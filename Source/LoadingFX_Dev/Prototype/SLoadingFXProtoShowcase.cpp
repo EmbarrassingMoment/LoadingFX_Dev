@@ -4,6 +4,7 @@
 
 #include "SLoadingFXSpinner.h"
 
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Rendering/DrawElements.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/Layout/SBorder.h"
@@ -21,6 +22,10 @@ namespace LoadingFXProtoShowcase
 	constexpr float ReferenceSquareHalfWidth = 0.72f;  // keyline: 0.9 * the circle radius
 	const FLinearColor CircleColor(0.25f, 0.5f, 1.0f, 0.9f);
 	const FLinearColor SquareColor(1.0f, 0.55f, 0.2f, 0.9f);
+
+	// ProgressMaterials: fill, stay full for a moment, start again.
+	constexpr double ProgressFillSeconds = 4.0;
+	constexpr double ProgressCycleSeconds = 5.0;
 
 	/** Paints the reference circle and square over a tile. */
 	class SReferenceShapes : public SLeafWidget
@@ -75,6 +80,25 @@ namespace LoadingFXProtoShowcase
 void SLoadingFXProtoShowcase::Construct(const FArguments& InArgs)
 {
 	using namespace LoadingFXProtoShowcase;
+
+	if (InArgs._ProgressMaterials.Num() > 0)
+	{
+		TArray<TWeakObjectPtr<UMaterialInstanceDynamic>> ProgressMaterials(InArgs._ProgressMaterials);
+		const double StartTime = FPlatformTime::Seconds();
+		RegisterActiveTimer(0.0f, FWidgetActiveTimerDelegate::CreateLambda([ProgressMaterials, StartTime](double, float)
+		{
+			const double CycleTime = FMath::Fmod(FPlatformTime::Seconds() - StartTime, ProgressCycleSeconds);
+			const float Progress = static_cast<float>(FMath::Min(CycleTime / ProgressFillSeconds, 1.0));
+			for (const TWeakObjectPtr<UMaterialInstanceDynamic>& Material : ProgressMaterials)
+			{
+				if (Material.IsValid())
+				{
+					Material->SetScalarParameterValue(TEXT("Progress"), Progress);
+				}
+			}
+			return EActiveTimerReturnType::Continue;
+		}));
+	}
 
 	const FSlateBrush* WhiteBrush = FCoreStyle::Get().GetBrush("WhiteBrush");
 	const FSlateFontInfo CaptionFont = FCoreStyle::GetDefaultFontStyle("Regular", 12);

@@ -48,12 +48,13 @@ enum class ELoadingFXProtoShowcaseSet : uint8
  *                                 (smoothing), a decrease (applied at once), fixed values near 0 (hairline check), a tinted
  *                                 bar (sheen), a bar drawing an indeterminate material, and the bar materials in spinners.
  *                                 'shot' saves Saved/Screenshots/LFXProto_ProgressBar.png.
- *   LFXProto.Showcase [Size] [ref] [spinners|bars] [only=Name+...] [plain] [shot] [quit]  Toggle a full-screen showcase of every
+ *   LFXProto.Showcase [Size] [ref] [spinners|bars] [only=Name+...] [plain] [progress] [shot] [quit]  Toggle a full-screen showcase of every
  *                                 bundled spinner material on black, Size px each (default 256). 'ref' overlays the material
  *                                 contract's reference circle and square, 'spinners' / 'bars' draw only those materials (for larger
  *                                 sizes, which no longer fit all of them on screen), 'only=Radar+DotWave' only the materials named
  *                                 M_Loading<Name>, 'plain' leaves out the tile backing and the captions (white on pure black, for
- *                                 recordings that are composited later), 'shot' saves Saved/Screenshots/LFXProto_Showcase.png,
+ *                                 recordings that are composited later), 'progress' runs the Progress of the determinate
+ *                                 materials from 0 to 1 over and over, 'shot' saves Saved/Screenshots/LFXProto_Showcase.png,
  *                                 'quit' exits afterwards.
  *   LFXProto.Preload [shot] [quit]  Check the icon material preload: in memory before the first Acquire, no sync load
  *                                 during Acquire, and its PSOs precached by then, against a material loaded on demand
@@ -113,7 +114,7 @@ public:
 	void RunIconTravelTest(const FString& MapName, float ExtraLoadSeconds, bool bCold, bool bTestBackground, bool bSaveLoadingScreenFrame, bool bQuitWhenDone);
 	void RunUmgSpinnerTest(bool bTakeScreenshot, bool bQuitWhenDone);
 	void RunProgressBarTest(bool bTakeScreenshot, bool bQuitWhenDone);
-	void RunShowcase(float TileSize, bool bShowReference, ELoadingFXProtoShowcaseSet Set, const TArray<FString>& OnlyNames, bool bPlain, bool bTakeScreenshot, bool bQuitWhenDone);
+	void RunShowcase(float TileSize, bool bShowReference, ELoadingFXProtoShowcaseSet Set, const TArray<FString>& OnlyNames, bool bPlain, bool bAnimateProgress, bool bTakeScreenshot, bool bQuitWhenDone);
 	void RunPreloadTest(bool bTakeScreenshot, bool bQuitWhenDone);
 	void RunMinDisplayTest(bool bQuitWhenDone);
 	void RunShowDelayTest(bool bQuitWhenDone);
@@ -155,7 +156,7 @@ private:
 	void HideGallery();
 	void HideUmgSpinners();
 	void HideProgressBars();
-	void ShowShowcase(float TileSize, bool bShowReference, ELoadingFXProtoShowcaseSet Set, const TArray<FString>& OnlyNames, bool bPlain);
+	void ShowShowcase(float TileSize, bool bShowReference, ELoadingFXProtoShowcaseSet Set, const TArray<FString>& OnlyNames, bool bPlain, bool bAnimateProgress);
 	void HideShowcase();
 	void StartSequence();
 	void SimulateBlockingWork(float Seconds, bool bCollectGarbage) const;
@@ -285,6 +286,10 @@ private:
 	TArray<TObjectPtr<UWidget>> UmgSpinners;
 	TSharedPtr<SWidget> UmgRoot;
 	TSharedPtr<SWidget> ShowcaseRoot;
+
+	/** The showcase's instances of the determinate materials ('progress'). */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> ShowcaseProgressMaterials;
 
 	/** UMG widgets created by LFXProto.ProgressBar, kept alive here, and the load that drives the first bar. */
 	UPROPERTY(Transient)

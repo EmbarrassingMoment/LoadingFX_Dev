@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Widgets/SCompoundWidget.h"
 
+class UMaterialInstanceDynamic;
 class UMaterialInterface;
 
 /**
@@ -38,6 +39,8 @@ public:
 		SLATE_ARGUMENT(bool, ShowReference)
 		/** Draw the materials straight on black, without the tile backing and the captions (for recordings to composite). */
 		SLATE_ARGUMENT(bool, Plain)
+		/** Instances whose Progress runs from 0 to 1 over and over. Not referenced by the widget: the caller keeps them alive. */
+		SLATE_ARGUMENT(TArray<UMaterialInstanceDynamic*>, ProgressMaterials)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
