@@ -48,10 +48,14 @@ enum class ELoadingFXProtoShowcaseSet : uint8
  *                                 (smoothing), a decrease (applied at once), fixed values near 0 (hairline check), a tinted
  *                                 bar (sheen), a bar drawing an indeterminate material, and the bar materials in spinners.
  *                                 'shot' saves Saved/Screenshots/LFXProto_ProgressBar.png.
- *   LFXProto.Showcase [Size] [ref] [spinners|bars] [shot] [quit]  Toggle a full-screen showcase of every bundled spinner material on
- *                                 black, Size px each (default 256). 'ref' overlays the material contract's reference circle and
- *                                 square, 'spinners' / 'bars' draw only those materials (for larger sizes, which no longer fit
- *                                 all of them on screen), 'shot' saves Saved/Screenshots/LFXProto_Showcase.png, 'quit' exits afterwards.
+ *   LFXProto.Showcase [Size] [ref] [spinners|bars] [only=Name+...] [plain] [progress] [shot] [quit]  Toggle a full-screen showcase of every
+ *                                 bundled spinner material on black, Size px each (default 256). 'ref' overlays the material
+ *                                 contract's reference circle and square, 'spinners' / 'bars' draw only those materials (for larger
+ *                                 sizes, which no longer fit all of them on screen), 'only=Radar+DotWave' only the materials named
+ *                                 M_Loading<Name>, 'plain' leaves out the tile backing and the captions (white on pure black, for
+ *                                 recordings that are composited later), 'progress' runs the Progress of the determinate
+ *                                 materials from 0 to 1 over and over, 'shot' saves Saved/Screenshots/LFXProto_Showcase.png,
+ *                                 'quit' exits afterwards.
  *   LFXProto.Preload [shot] [quit]  Check the icon material preload: in memory before the first Acquire, no sync load
  *                                 during Acquire, and its PSOs precached by then, against a material loaded on demand
  *                                 (PSO states only in packaged builds). 'shot' saves Saved/Screenshots/LFXProto_Preload.png.
@@ -65,8 +69,9 @@ enum class ELoadingFXProtoShowcaseSet : uint8
  *                                 and a release from inside LoadMap after the delay.
  *   LFXProto.Loader [quit]        Check the asset loader and the Bridge: async loads (progress, results, retention across GC,
  *                                 release, already loaded, empty, cancel, owner), sync loads with and without the loading icon
- *                                 (the blocking section), the Blueprint sync function and the Load Assets Async action. Run it
- *                                 in a fresh process: it expects its materials not to be loaded yet.
+ *                                 (the blocking section), the Blueprint sync function, the Load Assets Async action, and an
+ *                                 async and a sync load released from the icon's show event inside the load call. Run it in
+ *                                 a fresh process: it expects its materials not to be loaded yet.
  *   LFXProto.BlockingSection [quit]  Check the blocking section through its UFunctions, as Blueprint calls them: Begin / End in
  *                                 the world tick, a Begin without End there and later in the frame (ended at the end of the
  *                                 frame), the next section taking over again, a nested sync load, Begin / End inside a
@@ -75,6 +80,14 @@ enum class ELoadingFXProtoShowcaseSet : uint8
  *                                 section must not take over. The OnClicked case also checks that the button keeps the focus.
  *   LFXProto.RemoveAllWidgets [quit]  Check that the loading icon comes back after the Remove All Widgets node clears the
  *                                 viewport while the icon is shown, and that it still hides and shows afterwards.
+ *   LFXProto.Handles [quit]       Check that Release leaves alone a new handle that a callback it sets off stores in the
+ *                                 variable being released (issue #33): the icon's hide event acquiring again, and a load's
+ *                                 OnCanceled loading again. Then an ordinary release of each still invalidates the variable.
+ *   LFXProto.EventOrder [quit]    Check that the icon's visibility events reach every listener, native and Blueprint, in the
+ *                                 order they happened when a native listener hides the icon on the show event (issue #34) or
+ *                                 shows it again on the hide event, or a Blueprint listener hides it on the show event; that a
+ *                                 hide listener behind a scoped guard that acquires and releases a request runs once; and that
+ *                                 listeners which never settle are stopped after 100 events in a row, with a warning.
  *   LFXProto.ClickButton Name[+Name...] [ShotDelay] [quit]  Click the UMG buttons named Name (widgets in a Blueprint's widget tree,
  *                                 such as the sample's BlockingTaskButton) through FSlateApplication, one a second, and log how
  *                                 long each OnClicked took. Saves Saved/Screenshots/LFXProto_Click.png ShotDelay seconds after
@@ -101,13 +114,22 @@ public:
 	void RunIconTravelTest(const FString& MapName, float ExtraLoadSeconds, bool bCold, bool bTestBackground, bool bSaveLoadingScreenFrame, bool bQuitWhenDone);
 	void RunUmgSpinnerTest(bool bTakeScreenshot, bool bQuitWhenDone);
 	void RunProgressBarTest(bool bTakeScreenshot, bool bQuitWhenDone);
-	void RunShowcase(float TileSize, bool bShowReference, ELoadingFXProtoShowcaseSet Set, bool bTakeScreenshot, bool bQuitWhenDone);
+	void RunShowcase(float TileSize, bool bShowReference, ELoadingFXProtoShowcaseSet Set, const TArray<FString>& OnlyNames, bool bPlain, bool bAnimateProgress, bool bTakeScreenshot, bool bQuitWhenDone);
 	void RunPreloadTest(bool bTakeScreenshot, bool bQuitWhenDone);
 	void RunMinDisplayTest(bool bQuitWhenDone);
 	void RunShowDelayTest(bool bQuitWhenDone);
 	void RunLoaderTest(bool bQuitWhenDone);
 	void RunBlockingSectionTest(bool bQuitWhenDone);
 	void RunRemoveAllWidgetsTest(bool bQuitWhenDone);
+	void RunHandlesTest(bool bQuitWhenDone);
+	void RunEventOrderTest(bool bQuitWhenDone);
+
+	/** LFXProto.EventOrder: records the Blueprint visibility event (a dynamic delegate, so it needs a UFUNCTION). */
+	UFUNCTION()
+	void RecordDynamicVisibilityEvent(bool bVisible);
+	/** LFXProto.EventOrder: a Blueprint-side listener that releases every icon request on the show event. */
+	UFUNCTION()
+	void ReleaseAllOnShowEvent(bool bVisible);
 	void RunClickButton(const FString& ButtonNames, float ShotDelay, bool bQuitWhenDone);
 
 private:
@@ -134,7 +156,7 @@ private:
 	void HideGallery();
 	void HideUmgSpinners();
 	void HideProgressBars();
-	void ShowShowcase(float TileSize, bool bShowReference, ELoadingFXProtoShowcaseSet Set);
+	void ShowShowcase(float TileSize, bool bShowReference, ELoadingFXProtoShowcaseSet Set, const TArray<FString>& OnlyNames, bool bPlain, bool bAnimateProgress);
 	void HideShowcase();
 	void StartSequence();
 	void SimulateBlockingWork(float Seconds, bool bCollectGarbage) const;
@@ -234,6 +256,15 @@ private:
 	FDelegateHandle LoaderStartedHandle;
 	FDelegateHandle LoaderEndedHandle;
 
+	/** LFXProto.Handles: the variables passed to Release, which its callbacks store new handles in. */
+	FLoadingFXIconHandle HandlesTestIconHandle;
+	FLoadingFXLoadHandle HandlesTestLoadHandle;
+
+	/** LFXProto.EventOrder: the events each recorder got in the current case, and the request the hide listener made. */
+	FString EventOrderNative;
+	FString EventOrderDynamic;
+	FLoadingFXIconHandle EventOrderHandle;
+
 	/** LFXProto.BlockingSection state. */
 	double SectionCaseStartSeconds = 0.0;
 	uint64 SectionCaseStartFrame = 0;
@@ -255,6 +286,10 @@ private:
 	TArray<TObjectPtr<UWidget>> UmgSpinners;
 	TSharedPtr<SWidget> UmgRoot;
 	TSharedPtr<SWidget> ShowcaseRoot;
+
+	/** The showcase's instances of the determinate materials ('progress'). */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> ShowcaseProgressMaterials;
 
 	/** UMG widgets created by LFXProto.ProgressBar, kept alive here, and the load that drives the first bar. */
 	UPROPERTY(Transient)

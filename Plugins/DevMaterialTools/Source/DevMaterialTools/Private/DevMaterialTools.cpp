@@ -2,11 +2,46 @@
 
 #include "DevMaterialTools.h"
 
+#include "Editor.h"
+#include "Framework/Docking/TabManager.h"
+#include "GraphEditor.h"
 #include "MaterialEditingLibrary.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionComment.h"
 #include "Materials/MaterialExpressionNamedReroute.h"
 #include "Materials/MaterialFunction.h"
+#include "Subsystems/AssetEditorSubsystem.h"
+#include "Widgets/Docking/SDockTab.h"
+
+namespace
+{
+	int32 ZoomGraphEditorsToFit(const TSharedRef<SWidget>& Widget)
+	{
+		if (Widget->GetType() == FName(TEXT("SGraphEditor")))
+		{
+			StaticCastSharedRef<SGraphEditor>(Widget)->ZoomToFit(/*bOnlySelection*/ false);
+			return 1;
+		}
+		int32 Count = 0;
+		if (FChildren* Children = Widget->GetChildren())
+		{
+			for (int32 Index = 0; Index < Children->Num(); ++Index)
+			{
+				Count += ZoomGraphEditorsToFit(Children->GetChildAt(Index));
+			}
+		}
+		return Count;
+	}
+}
+
+int32 UDevMaterialTools::ZoomAssetEditorGraphsToFit(UObject* Asset)
+{
+	UAssetEditorSubsystem* Subsystem = (Asset && GEditor) ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
+	IAssetEditorInstance* Instance = Subsystem ? Subsystem->FindEditorForAsset(Asset, /*bFocusIfOpen*/ false) : nullptr;
+	const TSharedPtr<FTabManager> TabManager = Instance ? Instance->GetAssociatedTabManager() : nullptr;
+	const TSharedPtr<SDockTab> OwnerTab = TabManager.IsValid() ? TabManager->GetOwnerTab() : nullptr;
+	return OwnerTab.IsValid() ? ZoomGraphEditorsToFit(OwnerTab->GetContent()) : 0;
+}
 
 UMaterialExpressionNamedRerouteUsage* UDevMaterialTools::CreateNamedRerouteUsage(
 	UMaterial* Material,

@@ -50,12 +50,12 @@ void ULoadingFXLoaderSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 void ULoadingFXLoaderSubsystem::Deinitialize()
 {
-	if (DeferredCompletionTickerHandle.IsValid())
+	if (DeferredCallbackTickerHandle.IsValid())
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(DeferredCompletionTickerHandle);
-		DeferredCompletionTickerHandle.Reset();
+		FTSTicker::GetCoreTicker().RemoveTicker(DeferredCallbackTickerHandle);
+		DeferredCallbackTickerHandle.Reset();
 	}
-	DeferredCompletionIds.Reset();
+	DeferredCallbacks.Reset();
 
 	if (OwnerWatchTickerHandle.IsValid())
 	{
@@ -100,6 +100,7 @@ FLoadingFXLoadHandle ULoadingFXLoaderSubsystem::LoadAssetsAsync(
 	NewLoad.OnCompleted = MoveTemp(OnCompleted);
 	NewLoad.OnProgressChanged = MoveTemp(OnProgressChanged);
 	NewLoad.OnCanceled = MoveTemp(OnCanceled);
+	NewLoad.bInLoadCall = true;
 	const int32 Id = NewLoad.Id;
 	Handle.Id = Id;
 
@@ -117,8 +118,7 @@ FLoadingFXLoadHandle ULoadingFXLoaderSubsystem::LoadAssetsAsync(
 	if (Targets.Num() > 0)
 	{
 		// The completion delegate runs inside RequestAsyncLoad when everything is in memory and
-		// s.StreamableDelegateDelayFrames is 0; it is deferred then, so no callback runs inside this call.
-		Load->bRequesting = true;
+		// s.StreamableDelegateDelayFrames is 0; it is deferred then (bInLoadCall), so no callback runs inside this call.
 		StreamableHandle = StreamableManager->RequestAsyncLoad(
 			MoveTemp(Targets),
 			FStreamableDelegate::CreateUObject(this, &ThisClass::HandleStreamableCompleted, Id),
@@ -135,11 +135,11 @@ FLoadingFXLoadHandle ULoadingFXLoaderSubsystem::LoadAssetsAsync(
 			}
 			return Handle;
 		}
-		Load->bRequesting = false;
 		Load->StreamableHandle = StreamableHandle;
 	}
+	Load->bInLoadCall = false;
 
-	if (!StreamableHandle.IsValid() || Load->bCompletedDuringRequest)
+	if (!StreamableHandle.IsValid() || Load->bCompletedInLoadCall)
 	{
 		// Nothing valid to load (empty, null or malformed paths: the results are all null), or already complete.
 		QueueDeferredCompletion(Id);
@@ -232,9 +232,11 @@ bool ULoadingFXLoaderSubsystem::Release(FLoadingFXLoadHandle& Handle)
 		return false;
 	}
 
-	const bool bReleased = ReleaseInternal(Handle.Id, TEXT("Release"));
+	// Invalidated before the release, which may cancel the load: its OnCanceled (or a listener of OnLoadEndedNative) may
+	// store a new load in the variable passed here, and that handle must survive.
+	const int32 Id = Handle.Id;
 	Handle.Invalidate();
-	return bReleased;
+	return ReleaseInternal(Id, TEXT("Release"));
 }
 
 void ULoadingFXLoaderSubsystem::ReleaseAll()
@@ -390,9 +392,9 @@ void ULoadingFXLoaderSubsystem::HandleStreamableCompleted(int32 Id)
 	{
 		return;
 	}
-	if (Load->bRequesting)
+	if (Load->bInLoadCall)
 	{
-		Load->bCompletedDuringRequest = true;
+		Load->bCompletedInLoadCall = true;
 		return;
 	}
 	CompleteLoad(Id);
@@ -476,26 +478,57 @@ TArray<UObject*> ULoadingFXLoaderSubsystem::ResolveLoadedAssets(const FLoad& Loa
 
 void ULoadingFXLoaderSubsystem::QueueDeferredCompletion(int32 Id)
 {
-	DeferredCompletionIds.AddUnique(Id);
-	if (!DeferredCompletionTickerHandle.IsValid())
+	FDeferredCallback Callback;
+	Callback.Id = Id;
+	QueueDeferredCallback(MoveTemp(Callback));
+}
+
+void ULoadingFXLoaderSubsystem::QueueDeferredCancel(int32 Id, FLoadingFXLoadCanceled&& OnCanceled)
+{
+	FDeferredCallback Callback;
+	Callback.Id = Id;
+	Callback.bCanceled = true;
+	Callback.OnCanceled = MoveTemp(OnCanceled);
+	QueueDeferredCallback(MoveTemp(Callback));
+}
+
+void ULoadingFXLoaderSubsystem::QueueDeferredCallback(FDeferredCallback&& Callback)
+{
+	DeferredCallbacks.Add(MoveTemp(Callback));
+	if (!DeferredCallbackTickerHandle.IsValid())
 	{
-		DeferredCompletionTickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &ThisClass::TickDeferredCompletions));
+		DeferredCallbackTickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &ThisClass::TickDeferredCallbacks));
 	}
 }
 
-bool ULoadingFXLoaderSubsystem::TickDeferredCompletions(float /*DeltaTime*/)
+bool ULoadingFXLoaderSubsystem::TickDeferredCallbacks(float /*DeltaTime*/)
 {
 	// Callbacks may queue more: those wait for the next tick.
-	const TArray<int32> Ids = MoveTemp(DeferredCompletionIds);
-	DeferredCompletionIds.Reset();
-	DeferredCompletionTickerHandle.Reset();
+	const TArray<FDeferredCallback> Callbacks = MoveTemp(DeferredCallbacks);
+	DeferredCallbacks.Reset();
+	DeferredCallbackTickerHandle.Reset();
 
-	for (const int32 Id : Ids)
+	for (const FDeferredCallback& Callback : Callbacks)
 	{
-		const FLoad* Load = FindLoad(Id);
-		if (Load && Load->bInProgress)
+		if (!StreamableManager.IsValid())
 		{
-			CompleteLoad(Id);
+			// Shut down from one of these callbacks: no callbacks from here on, as Deinitialize says.
+			break;
+		}
+
+		if (Callback.bCanceled)
+		{
+			FLoadingFXLoadHandle Handle;
+			Handle.Id = Callback.Id;
+			Callback.OnCanceled.ExecuteIfBound(Handle);
+		}
+		else
+		{
+			const FLoad* Load = FindLoad(Callback.Id);
+			if (Load && Load->bInProgress)
+			{
+				CompleteLoad(Callback.Id);
+			}
 		}
 	}
 
@@ -541,7 +574,16 @@ bool ULoadingFXLoaderSubsystem::ReleaseInternal(int32 Id, const TCHAR* Context)
 		Context, Id, *Removed.Reason.ToString(), Removed.ReportedProgress * 100.0f, Loads.Num());
 	const FLoadingFXLoadInfo Info = MakeInfo(Removed, /*bCanceled*/ true);
 	OnLoadEndedNative.Broadcast(Info);
-	Removed.OnCanceled.ExecuteIfBound(Info.Handle);
+	if (Removed.bInLoadCall)
+	{
+		// Released inside its own LoadAssetsAsync call, by a listener of OnLoadStartedNative (or of something that event
+		// set off, such as the loading icon's show event): the callback waits until after that call, as a completion does.
+		QueueDeferredCancel(Id, MoveTemp(Removed.OnCanceled));
+	}
+	else
+	{
+		Removed.OnCanceled.ExecuteIfBound(Info.Handle);
+	}
 	return true;
 }
 

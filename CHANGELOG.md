@@ -6,7 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
-## [Unreleased]
+## [1.2.0] - 2026-12-18
+
+### Added
+
+- `M_LoadingRoll`: a rounded box that tips over its corner and rolls to the right a quarter turn at a time, flattening a little as it lands, over a dashed floor that scrolls the other way so the box stays in the middle. `RollFraction` sets how much of each step is spent rolling, `Squash` how far it flattens, and `FloorOpacity` fades or hides the floor.
+- `M_LoadingHoneycomb`: seven hexagons pop in one by one with a small overshoot, clockwise from the top and the center last, then shrink away in the same order. `Overshoot` sets the bounce (0 for none) and `PopFraction` how long each pop takes.
+- `M_LoadingRingFill`: a progress ring, the determinate material in spinner form. A ring fills clockwise to `Progress`, with the percentage in its middle and the same sheen as `M_LoadingBarFill`. The number is rounded down, so it reads 100 % only once the load is done. Use it in the *LoadingFX Progress Bar* widget at a square size; `PercentSize` and `PercentOpacity` size or hide the number.
+- `MF_SdHexagon2D`: the distance to a regular hexagon (iq's `sdHexagon`), for custom materials.
+- Unreal Engine 5.9: Fab now also offers a UE 5.9 package. Supported versions are now 5.5 to 5.9; the sample project stays on UE 5.5.
+
+### Fixed
+
+- With `IconShowDelay` at 0, a load with *Show Loading Icon* that a listener of `OnVisibilityChanged` released as the icon appeared left the icon requested, and so on screen, until *Release All Loading Icon Requests* ([#32](https://github.com/EmbarrassingMoment/LoadingFX_Dev/issues/32)). A sync load also started a blocking section that nothing ended until the end of the frame, with a warning. The icon request now goes with the load, and no section is started for it.
+- *On Canceled* of *Load Assets Async* (and the C++ `OnCanceled`) fired inside the load call when the load was released there, by a listener of the icon's show event or of `OnLoadStartedNative` ([#32](https://github.com/EmbarrassingMoment/LoadingFX_Dev/issues/32)). It now fires after the call returns, as the other callbacks always did.
+- *Release Loading Icon* and *Release Loaded Assets* invalidated the handle variable after the release, so a new handle that something set off by the release stored in the same variable was overwritten: an `OnVisibilityChanged` event that acquired the icon again as it hid, or an *On Canceled* (or C++ `OnCanceled`) that started the load again ([#33](https://github.com/EmbarrassingMoment/LoadingFX_Dev/issues/33)). That request or load was left with no handle to release it. The variable is now invalidated first.
+- When a listener of `OnVisibilityChanged` (or `OnVisibilityChangedNative`) showed or hid the icon from inside the event, the listeners that had not had it yet got the new event first ([#34](https://github.com/EmbarrassingMoment/LoadingFX_Dev/issues/34)). A release on the show event, for example, left the Blueprint event's last value at visible while the icon was hidden. Each event now reaches every listener, C++ first and then Blueprint, before the next one, which reports the icon's state at that point if it changed; a show and a hide that cancel out in between (a request acquired and released inside the listener) send nothing. Listeners that change the icon again on every event (acquire on hide, release on show, with both delays at 0), which recursed without end before, are stopped after 100 events in a row with a warning.
 
 ## [1.1.0] - 2026-12-02
 

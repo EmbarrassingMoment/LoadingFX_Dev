@@ -59,7 +59,19 @@ void ULoadingFXBridgeSubsystem::HandleLoadStarted(const FLoadingFXLoadInfo& Info
 	if (Info.bShowLoadingIcon)
 	{
 		const FName Reason = Info.Reason.IsNone() ? FName(TEXT("LoadingFXLoader")) : Info.Reason;
-		IconRequests.Emplace(Info.Handle, Icon->Acquire(Reason));
+		FLoadingFXIconHandle IconHandle = Icon->Acquire(Reason);
+
+		// Without a show delay Acquire shows the icon at once, and a listener of OnVisibilityChanged may release the load
+		// there. Its end has been broadcast before this request was recorded, so nothing else would release it.
+		if (!Loader->IsHandleActive(Info.Handle))
+		{
+			if (Icon->IsHandleActive(IconHandle))
+			{
+				Icon->Release(IconHandle);
+			}
+			return;
+		}
+		IconRequests.Emplace(Info.Handle, IconHandle);
 	}
 	if (Info.bSync)
 	{

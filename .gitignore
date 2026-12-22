@@ -24,6 +24,9 @@ Config/User*.ini
 Plugins/*/Binaries/
 Plugins/*/Intermediate/
 
+# The user's MaterialToolbox, installed locally for the graph layout (see "Graph layout" in CLAUDE.md)
+Plugins/MaterialToolbox/
+
 # Python bytecode from the builder scripts' shared modules
 __pycache__/
 

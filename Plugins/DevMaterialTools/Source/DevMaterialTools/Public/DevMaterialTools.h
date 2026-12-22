@@ -114,4 +114,10 @@ public:
 	/** Returns the material's parameter group sort order as group name -> priority (for verification). */
 	UFUNCTION(BlueprintCallable, Category = "Dev|MaterialTools")
 	static TMap<FString, int32> GetParameterGroupSortPriorities(UMaterial* Material);
+
+	/** Fits every graph shown in the asset editor open for Asset to its view (the graph editor's Zoom to Fit,
+	 *  which Python cannot reach; an editor opened from Python shows its graph at 1:1). The zoom is animated
+	 *  over the next frames, so capture the window a moment later. Returns how many graph views were fitted. */
+	UFUNCTION(BlueprintCallable, Category = "Dev|MaterialTools")
+	static int32 ZoomAssetEditorGraphsToFit(UObject* Asset);
 };

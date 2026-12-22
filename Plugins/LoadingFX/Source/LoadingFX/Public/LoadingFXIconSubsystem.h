@@ -93,7 +93,8 @@ public:
 	/**
 	 * Releases a request and invalidates the handle. Once no request is left, the icon hides when it has been shown
 	 * for the minimum display time, or never appears if the show delay is not over yet. Returns false if the handle
-	 * was not active (already released, or never issued).
+	 * was not active (already released, or never issued). The handle is invalidated before the icon hides, so a
+	 * listener of OnVisibilityChanged may store a new request in the same variable.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LoadingFX", meta = (DisplayName = "Release Loading Icon"))
 	bool Release(UPARAM(ref) FLoadingFXIconHandle& Handle);
@@ -147,11 +148,17 @@ public:
 	UFUNCTION(BlueprintPure, Category = "LoadingFX")
 	bool IsInBlockingSection() const { return BlockingSectionDepth > 0; }
 
-	/** Fires when the icon appears (after the show delay) or hides (after the last release and the minimum display time). */
+	/**
+	 * Fires when the icon appears (after the show delay) or hides (after the last release and the minimum display time).
+	 * A listener may acquire or release, and IsIconVisible reports what that did at once. Once the current event has
+	 * reached every listener, the next one reports the icon's state if it differs, so the events alternate and the last
+	 * one matches IsIconVisible; a show and a hide that cancel out in the meantime send nothing. Listeners that change
+	 * the icon again on every event never settle: they are stopped after 100 events in a row, with a warning.
+	 */
 	UPROPERTY(BlueprintAssignable, Category = "LoadingFX")
 	FLoadingFXIconVisibilityChanged OnVisibilityChanged;
 
-	/** C++ counterpart of OnVisibilityChanged; fires first. */
+	/** C++ counterpart of OnVisibilityChanged; fires first for each event. */
 	FLoadingFXIconVisibilityChangedNative OnVisibilityChangedNative;
 
 	/** Logs the active requests (LoadingFX.Icon.Dump). */
@@ -239,6 +246,9 @@ private:
 	/** True while the icon is on screen (see IsIconVisible), and when it appeared. */
 	bool bIconVisible = false;
 	double IconShownAtSeconds = 0.0;
+
+	/** True while NotifyVisibilityChanged broadcasts; a show or hide meanwhile is reported after the current event. */
+	bool bBroadcastingVisibility = false;
 
 	/** Registered only while the first request waits for the show delay; shows the icon at PendingShowAtSeconds. */
 	FTSTicker::FDelegateHandle PendingShowTickerHandle;

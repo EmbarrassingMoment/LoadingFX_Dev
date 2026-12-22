@@ -243,6 +243,9 @@ namespace LoadingFXProto
 		{ TEXT("/LoadingFX/Materials/M_LoadingHeartbeat.M_LoadingHeartbeat"), TEXT("Heartbeat (RealTime)") },
 		{ TEXT("/LoadingFX/Materials/M_LoadingRadar.M_LoadingRadar"), TEXT("Radar (RealTime)") },
 		{ TEXT("/LoadingFX/Materials/M_LoadingDotWave.M_LoadingDotWave"), TEXT("DotWave (RealTime)") },
+		{ TEXT("/LoadingFX/Materials/M_LoadingRoll.M_LoadingRoll"), TEXT("Roll (RealTime)") },
+		{ TEXT("/LoadingFX/Materials/M_LoadingHoneycomb.M_LoadingHoneycomb"), TEXT("Honeycomb (RealTime)") },
+		{ TEXT("/LoadingFX/Materials/M_LoadingRingFill.M_LoadingRingFill"), TEXT("RingFill (RealTime, Progress 0.65)") },
 	};
 
 	/** The bar materials span the widget, so the showcase and the progress bar test draw them wide. */
@@ -333,6 +336,59 @@ namespace LoadingFXProto
 		Settings->IconShowDelay = SavedShowDelay;
 		return Handle;
 	}
+
+	/**
+	 * LFXProto.Loader: runs Call with IconShowDelay and IconMinimumDisplayTime at 0 and a listener of the loading icon's
+	 * show event that releases every load, as the steps of issue #32 do. The Bridge's Acquire then shows the icon, and
+	 * the load is released, inside the load call.
+	 */
+	void CallWithLoadsReleasedOnIconShow(ULoadingFXIconSubsystem& IconSubsystem, ULoadingFXLoaderSubsystem& Loader, TFunctionRef<void()> Call)
+	{
+		ULoadingFXSettings* Settings = GetMutableDefault<ULoadingFXSettings>();
+		const float SavedShowDelay = Settings->IconShowDelay;
+		const float SavedMinimumDisplayTime = Settings->IconMinimumDisplayTime;
+		Settings->IconShowDelay = 0.0f;
+		Settings->IconMinimumDisplayTime = 0.0f;
+
+		bool bReleased = false;
+		const FDelegateHandle ListenerHandle = IconSubsystem.OnVisibilityChangedNative.AddLambda([&Loader, &bReleased](bool bVisible)
+		{
+			if (bVisible && !bReleased)
+			{
+				bReleased = true;
+				UE_LOG(LogLoadingFXProto, Display, TEXT("[Loader]   the icon appeared inside the load call: releasing every load"));
+				Loader.ReleaseAll();
+			}
+		});
+		Call();
+		IconSubsystem.OnVisibilityChangedNative.Remove(ListenerHandle);
+
+		Settings->IconShowDelay = SavedShowDelay;
+		Settings->IconMinimumDisplayTime = SavedMinimumDisplayTime;
+	}
+
+	/** LFXProto.EventOrder: IconShowDelay and IconMinimumDisplayTime at 0 for its lifetime, so Acquire shows and the last release hides at once. */
+	struct FScopedNoIconDelays
+	{
+		FScopedNoIconDelays()
+			: Settings(GetMutableDefault<ULoadingFXSettings>())
+			, SavedShowDelay(Settings->IconShowDelay)
+			, SavedMinimumDisplayTime(Settings->IconMinimumDisplayTime)
+		{
+			Settings->IconShowDelay = 0.0f;
+			Settings->IconMinimumDisplayTime = 0.0f;
+		}
+
+		~FScopedNoIconDelays()
+		{
+			Settings->IconShowDelay = SavedShowDelay;
+			Settings->IconMinimumDisplayTime = SavedMinimumDisplayTime;
+		}
+
+		ULoadingFXSettings* Settings;
+		float SavedShowDelay;
+		float SavedMinimumDisplayTime;
+	};
 
 	/** LFXProto.Loader: a bundled material by name. The test expects them not to be loaded yet (M_LoadingDotRing is the preloaded icon). */
 	FSoftObjectPath LoaderMaterial(const TCHAR* Name)
@@ -524,30 +580,37 @@ namespace LoadingFXProto
 
 	static FAutoConsoleCommandWithWorldAndArgs ShowcaseCommand(
 		TEXT("LFXProto.Showcase"),
-		TEXT("Verification prototype: toggle a full-screen showcase of every bundled spinner material on black. Args: [Size=256] [ref] [spinners|bars] [shot] [quit]"),
+		TEXT("Verification prototype: toggle a full-screen showcase of every bundled spinner material on black. Args: [Size=256] [ref] [spinners|bars] [only=Name+...] [plain] [progress] [shot] [quit]"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
 			if (ULoadingFXProtoSubsystem* Subsystem = FindSubsystem(World))
 			{
 				// The size is the only numeric argument; the words can come in any order.
 				float TileSize = 256.0f;
+				TArray<FString> OnlyNames;
 				for (const FString& Arg : Args)
 				{
 					if (Arg.IsNumeric())
 					{
 						TileSize = FCString::Atof(*Arg);
 					}
+					else if (Arg.StartsWith(TEXT("only=")))
+					{
+						// '+' rather than ',': -ExecCmds splits its commands at commas.
+						Arg.RightChop(5).ParseIntoArray(OnlyNames, TEXT("+"));
+					}
 				}
 				const ELoadingFXProtoShowcaseSet Set = Args.Contains(TEXT("spinners")) ? ELoadingFXProtoShowcaseSet::Spinners
 					: Args.Contains(TEXT("bars")) ? ELoadingFXProtoShowcaseSet::Bars
 					: ELoadingFXProtoShowcaseSet::All;
-				Subsystem->RunShowcase(TileSize, Args.Contains(TEXT("ref")), Set, Args.Contains(TEXT("shot")), Args.Contains(TEXT("quit")));
+				Subsystem->RunShowcase(TileSize, Args.Contains(TEXT("ref")), Set, OnlyNames, Args.Contains(TEXT("plain")), Args.Contains(TEXT("progress")),
+					Args.Contains(TEXT("shot")), Args.Contains(TEXT("quit")));
 			}
 		}));
 
 	static FAutoConsoleCommandWithWorldAndArgs ProgressBarCommand(
 		TEXT("LFXProto.ProgressBar"),
-		TEXT("Verification prototype: show ULoadingFXProgressBar widgets (loader-driven, smoothing, hairline values, tint, bar materials). Args: [shot] [quit]"),
+		TEXT("Verification prototype: show ULoadingFXProgressBar widgets (loader-driven, smoothing, hairline values, tint, bar materials, ring). Args: [shot] [quit]"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
 			if (ULoadingFXProtoSubsystem* Subsystem = FindSubsystem(World))
@@ -619,6 +682,28 @@ namespace LoadingFXProto
 			if (ULoadingFXProtoSubsystem* Subsystem = FindSubsystem(World))
 			{
 				Subsystem->RunRemoveAllWidgetsTest(Args.Contains(TEXT("quit")));
+			}
+		}));
+
+	static FAutoConsoleCommandWithWorldAndArgs HandlesCommand(
+		TEXT("LFXProto.Handles"),
+		TEXT("Verification prototype: check that a handle stored by a callback of Release, in the variable being released, survives the Release (icon and loader). Args: [quit]"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			if (ULoadingFXProtoSubsystem* Subsystem = FindSubsystem(World))
+			{
+				Subsystem->RunHandlesTest(Args.Contains(TEXT("quit")));
+			}
+		}));
+
+	static FAutoConsoleCommandWithWorldAndArgs EventOrderCommand(
+		TEXT("LFXProto.EventOrder"),
+		TEXT("Verification prototype: check that the loading icon's visibility events reach every listener in order when a listener shows or hides the icon inside one, and that listeners which never settle are stopped. Args: [quit]"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			if (ULoadingFXProtoSubsystem* Subsystem = FindSubsystem(World))
+			{
+				Subsystem->RunEventOrderTest(Args.Contains(TEXT("quit")));
 			}
 		}));
 
@@ -1217,6 +1302,24 @@ void ULoadingFXProtoSubsystem::RunProgressBarTest(bool bTakeScreenshot, bool bQu
 		AddSpinner(Row, TEXT("/LoadingFX/Materials/M_LoadingBarSlide.M_LoadingBarSlide"));
 		AddSpinner(Row, TEXT("/LoadingFX/Materials/M_LoadingBarStripes.M_LoadingBarStripes"));
 	});
+	// 9. The ring in the progress bar widget: driven by the same load as bar 1, then fixed values (the hairline fade at
+	// 0.003, the closing gap at 0.999, the percentage 0 / 0 / 50 / 99 / 100).
+	TWeakObjectPtr<ULoadingFXProgressBar> RingLoaderBar;
+	AddRow(TEXT("9. Material = M_LoadingRingFill at 96x96: loader-driven like 1, then Progress 0 / 0.003 / 0.5 / 0.999 / 1"), [&](SHorizontalBox& Row)
+	{
+		UMaterialInterface* Ring = LoadObject<UMaterialInterface>(nullptr, TEXT("/LoadingFX/Materials/M_LoadingRingFill.M_LoadingRingFill"));
+		RingLoaderBar = AddBar(Row, [Ring](ULoadingFXProgressBar* Bar) { Bar->SetMaterial(Ring); Bar->SetSize(FVector2D(96.0, 96.0)); });
+		for (const float Value : { 0.0f, 0.003f, 0.5f, 0.999f, 1.0f })
+		{
+			AddBar(Row, [Ring, Value](ULoadingFXProgressBar* Bar)
+			{
+				Bar->SetMaterial(Ring);
+				Bar->SetSize(FVector2D(96.0, 96.0));
+				Bar->SetSmoothingTime(0.0f);
+				Bar->SetProgress(Value);
+			});
+		}
+	});
 
 	ProgressBarRoot = SNew(SBox)
 		.HAlign(HAlign_Center)
@@ -1249,11 +1352,15 @@ void ULoadingFXProtoSubsystem::RunProgressBarTest(bool bTakeScreenshot, bool bQu
 				UE_LOG(LogLoadingFXProto, Display, TEXT("%s 1: load completed after %.2f s, %d asset(s); displayed progress %.2f (reaches 1 within SmoothingTime)"),
 					Tag, FPlatformTime::Seconds() - StartSeconds, LoadedAssets.Num(), LoaderBar.IsValid() ? LoaderBar->GetDisplayedProgress() : -1.0f);
 			}),
-			FLoadingFXLoadProgressChanged::CreateWeakLambda(this, [LoaderBar, StartSeconds](FLoadingFXLoadHandle, float Progress)
+			FLoadingFXLoadProgressChanged::CreateWeakLambda(this, [LoaderBar, RingLoaderBar, StartSeconds](FLoadingFXLoadHandle, float Progress)
 			{
 				if (LoaderBar.IsValid())
 				{
 					LoaderBar->SetProgress(Progress);
+				}
+				if (RingLoaderBar.IsValid())
+				{
+					RingLoaderBar->SetProgress(Progress);
 				}
 				UE_LOG(LogLoadingFXProto, Display, TEXT("%s 1: progress %.2f at %.2f s -> Set Progress"), Tag, Progress, FPlatformTime::Seconds() - StartSeconds);
 			}));
@@ -1450,7 +1557,7 @@ void ULoadingFXProtoSubsystem::HideGallery()
 	GalleryRoot.Reset();
 }
 
-void ULoadingFXProtoSubsystem::RunShowcase(float TileSize, bool bShowReference, ELoadingFXProtoShowcaseSet Set, bool bTakeScreenshot, bool bQuitWhenDone)
+void ULoadingFXProtoSubsystem::RunShowcase(float TileSize, bool bShowReference, ELoadingFXProtoShowcaseSet Set, const TArray<FString>& OnlyNames, bool bPlain, bool bAnimateProgress, bool bTakeScreenshot, bool bQuitWhenDone)
 {
 	if (ShowcaseRoot.IsValid() && !bTakeScreenshot && !bQuitWhenDone)
 	{
@@ -1459,7 +1566,7 @@ void ULoadingFXProtoSubsystem::RunShowcase(float TileSize, bool bShowReference, 
 	}
 
 	HideShowcase();
-	ShowShowcase(TileSize, bShowReference, Set);
+	ShowShowcase(TileSize, bShowReference, Set, OnlyNames, bPlain, bAnimateProgress);
 	if (!bTakeScreenshot && !bQuitWhenDone)
 	{
 		return;
@@ -1483,7 +1590,7 @@ void ULoadingFXProtoSubsystem::RunShowcase(float TileSize, bool bShowReference, 
 	StartSequence();
 }
 
-void ULoadingFXProtoSubsystem::ShowShowcase(float TileSize, bool bShowReference, ELoadingFXProtoShowcaseSet Set)
+void ULoadingFXProtoSubsystem::ShowShowcase(float TileSize, bool bShowReference, ELoadingFXProtoShowcaseSet Set, const TArray<FString>& OnlyNames, bool bPlain, bool bAnimateProgress)
 {
 	if (ShowcaseRoot.IsValid())
 	{
@@ -1511,14 +1618,32 @@ void ULoadingFXProtoSubsystem::ShowShowcase(float TileSize, bool bShowReference,
 		{
 			continue;
 		}
-		Tiles.Add({ Material, Material->GetName(), bIsBar ? LoadingFXProto::BarAspectRatio : 1.0f });
+		if (OnlyNames.Num() > 0 && !OnlyNames.ContainsByPredicate([Material](const FString& Name)
+			{
+				return Material->GetName().Equals(TEXT("M_Loading") + Name, ESearchCase::IgnoreCase);
+			}))
+		{
+			continue;
+		}
+		UMaterialInterface* TileMaterial = Material;
+		float DefaultProgress = 0.0f;
+		if (bAnimateProgress && Material->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("Progress")), DefaultProgress))
+		{
+			UMaterialInstanceDynamic* ProgressMaterial = UMaterialInstanceDynamic::Create(Material, this);
+			ShowcaseProgressMaterials.Add(ProgressMaterial);
+			TileMaterial = ProgressMaterial;
+		}
+		Tiles.Add({ TileMaterial, Material->GetName(), bIsBar ? LoadingFXProto::BarAspectRatio : 1.0f });
 	}
-	UE_LOG(LogLoadingFXProto, Display, TEXT("[Showcase] %d materials at %.0f px, reference shapes=%d"), Tiles.Num(), TileSize, bShowReference ? 1 : 0);
+	UE_LOG(LogLoadingFXProto, Display, TEXT("[Showcase] %d materials at %.0f px, reference shapes=%d, plain=%d"),
+		Tiles.Num(), TileSize, bShowReference ? 1 : 0, bPlain ? 1 : 0);
 
 	ShowcaseRoot = SNew(SLoadingFXProtoShowcase)
 		.Tiles(Tiles)
 		.TileSize(TileSize)
 		.ShowReference(bShowReference)
+		.Plain(bPlain)
+		.ProgressMaterials(ObjectPtrDecay(ShowcaseProgressMaterials))
 		.Visibility(EVisibility::HitTestInvisible);
 	ViewportClient->AddViewportWidgetContent(ShowcaseRoot.ToSharedRef(), LoadingFXProto::ViewportOverlayZOrder + 2);
 }
@@ -1533,6 +1658,7 @@ void ULoadingFXProtoSubsystem::HideShowcase()
 		}
 	}
 	ShowcaseRoot.Reset();
+	ShowcaseProgressMaterials.Reset();
 }
 
 void ULoadingFXProtoSubsystem::RunPreloadTest(bool bTakeScreenshot, bool bQuitWhenDone)
@@ -1917,7 +2043,7 @@ void ULoadingFXProtoSubsystem::RunLoaderTest(bool bQuitWhenDone)
 
 	SequenceSteps.Add({ 0.5f, [this, MainPaths]()
 	{
-		StartLoaderCase(TEXT("1/13 async: 4 materials, a missing path and a null entry"));
+		StartLoaderCase(TEXT("1/15 async: 4 materials, a missing path and a null entry"));
 		LoaderHandles[0] = LoadAsyncForTest(MainPaths, TEXT("LFXProto.Loader 1"), nullptr, false);
 		ReportLoaderState(TEXT("after the call"), LoaderHandles[0], TEXT("active=1 in progress=1, nothing fired inside the call"));
 	} });
@@ -1932,14 +2058,14 @@ void ULoadingFXProtoSubsystem::RunLoaderTest(bool bQuitWhenDone)
 
 	SequenceSteps.Add({ 0.2f, [this]()
 	{
-		StartLoaderCase(TEXT("2/13 async: a material that is already loaded (held by load 1)"));
+		StartLoaderCase(TEXT("2/15 async: a material that is already loaded (held by load 1)"));
 		LoaderHandles[1] = LoadAsyncForTest({ LoaderMaterial(TEXT("M_LoadingSpokes")) }, TEXT("LFXProto.Loader 2"), nullptr, false);
 		ReportLoaderState(TEXT("after the call"), LoaderHandles[1], TEXT("in progress=1: it completes on a later frame, not inside the call"));
 	} });
 
 	SequenceSteps.Add({ 0.5f, [this, Loader, FirstLoadAssets]()
 	{
-		StartLoaderCase(TEXT("3/13 release loads 1 and 2, then GC"));
+		StartLoaderCase(TEXT("3/15 release loads 1 and 2, then GC"));
 		FLoadingFXLoadHandle StaleCopy = LoaderHandles[0];
 		const bool bReleased1 = Loader->Release(LoaderHandles[0]);
 		const bool bReleased2 = Loader->Release(LoaderHandles[1]);
@@ -1951,7 +2077,7 @@ void ULoadingFXProtoSubsystem::RunLoaderTest(bool bQuitWhenDone)
 
 	SequenceSteps.Add({ 0.5f, [this]()
 	{
-		StartLoaderCase(TEXT("4/13 async: empty request"));
+		StartLoaderCase(TEXT("4/15 async: empty request"));
 		LoaderHandles[0] = LoadAsyncForTest({}, TEXT("LFXProto.Loader 4"), nullptr, false);
 	} });
 
@@ -1960,7 +2086,7 @@ void ULoadingFXProtoSubsystem::RunLoaderTest(bool bQuitWhenDone)
 		ReportLoaderState(TEXT("0.5 s later"), LoaderHandles[0], TEXT("active=1 in progress=0 completed=1: (none), after the call returned (on the next core ticker pass, which can be the same frame)"));
 		Loader->Release(LoaderHandles[0]);
 
-		StartLoaderCase(TEXT("5/13 async: release right after the call (cancel)"));
+		StartLoaderCase(TEXT("5/15 async: release right after the call (cancel)"));
 		LoaderHandles[0] = LoadAsyncForTest({ LoaderMaterial(TEXT("M_LoadingSegments")), LoaderMaterial(TEXT("M_LoadingHourglass")) }, TEXT("LFXProto.Loader 5"), nullptr, false);
 		Loader->Release(LoaderHandles[0]);
 		ReportLoaderState(TEXT("right after the release"), LoaderHandles[0], TEXT("active=0 canceled=1 completed=0"));
@@ -1972,7 +2098,7 @@ void ULoadingFXProtoSubsystem::RunLoaderTest(bool bQuitWhenDone)
 
 	SequenceSteps.Add({ 0.2f, [this]()
 	{
-		StartLoaderCase(TEXT("6/13 async with an owner actor that is destroyed after the load completes"));
+		StartLoaderCase(TEXT("6/15 async with an owner actor that is destroyed after the load completes"));
 		AActor* Owner = GetWorld() ? GetWorld()->SpawnActor<AActor>() : nullptr;
 		LoaderOwner = Owner;
 		LoaderHandles[0] = LoadAsyncForTest({ LoaderMaterial(TEXT("M_LoadingDualArc")) }, TEXT("LFXProto.Loader 6"), Owner, false);
@@ -1992,7 +2118,7 @@ void ULoadingFXProtoSubsystem::RunLoaderTest(bool bQuitWhenDone)
 
 	SequenceSteps.Add({ 0.5f, [this, Loader]()
 	{
-		StartLoaderCase(TEXT("7/13 sync without the icon flag, icon not requested"));
+		StartLoaderCase(TEXT("7/15 sync without the icon flag, icon not requested"));
 		TArray<UObject*> Loaded;
 		LoaderHandles[0] = Loader->LoadAssetsSync({ LoaderMaterial(TEXT("M_LoadingBoxes")) }, TEXT("LFXProto.Loader 7"), nullptr, false, Loaded);
 		UE_LOG(LogLoadingFXProto, Display, TEXT("%s   returned at %.2fs: %s, active=%d (expect M_LoadingBoxes, 1; ended with blocking section=1 MoviePlayer playing=0)"),
@@ -2002,7 +2128,7 @@ void ULoadingFXProtoSubsystem::RunLoaderTest(bool bQuitWhenDone)
 
 	SequenceSteps.Add({ 0.5f, [this, Loader, IconSubsystem]()
 	{
-		StartLoaderCase(TEXT("8/13 sync without the icon flag while the icon is visible, +1.5 s simulated"));
+		StartLoaderCase(TEXT("8/15 sync without the icon flag while the icon is visible, +1.5 s simulated"));
 		LoaderIconHandle = LoadingFXProto::AcquireWithoutShowDelay(*IconSubsystem, TEXT("LFXProto.Loader 8"));
 		LoaderSimulatedSyncSeconds = 1.5f;
 		TArray<UObject*> Loaded;
@@ -2015,7 +2141,7 @@ void ULoadingFXProtoSubsystem::RunLoaderTest(bool bQuitWhenDone)
 
 	SequenceSteps.Add({ 0.5f, [this, Loader, IconSubsystem]()
 	{
-		StartLoaderCase(TEXT("9/13 sync with the icon flag, icon not requested before, +1.5 s simulated"));
+		StartLoaderCase(TEXT("9/15 sync with the icon flag, icon not requested before, +1.5 s simulated"));
 		LoaderSimulatedSyncSeconds = 1.5f;
 		TArray<UObject*> Loaded;
 		LoaderHandles[0] = Loader->LoadAssetsSync({ LoaderMaterial(TEXT("M_LoadingArc")) }, TEXT("LFXProto.Loader 9"), nullptr, true, Loaded);
@@ -2026,7 +2152,7 @@ void ULoadingFXProtoSubsystem::RunLoaderTest(bool bQuitWhenDone)
 
 	SequenceSteps.Add({ 1.0f, [this, IconSubsystem]()
 	{
-		StartLoaderCase(TEXT("10/13 async with the icon flag"));
+		StartLoaderCase(TEXT("10/15 async with the icon flag"));
 		LoaderHandles[0] = LoadAsyncForTest({ LoaderMaterial(TEXT("M_LoadingSegments")) }, TEXT("LFXProto.Loader 10"), nullptr, true);
 		UE_LOG(LogLoadingFXProto, Display, TEXT("%s   icon requests=%d right after the call (expect 1; 0 by the completion)"), Tag, IconSubsystem->GetRequestCount());
 	} });
@@ -2034,7 +2160,7 @@ void ULoadingFXProtoSubsystem::RunLoaderTest(bool bQuitWhenDone)
 	{
 		Loader->Release(LoaderHandles[0]);
 
-		StartLoaderCase(TEXT("11/13 Blueprint sync: one asset and two classes (a Blueprint class and a native class)"));
+		StartLoaderCase(TEXT("11/15 Blueprint sync: one asset and two classes (a Blueprint class and a native class)"));
 		const TArray<TSoftObjectPtr<UObject>> Assets = { TSoftObjectPtr<UObject>(LoaderMaterial(TEXT("M_LoadingComet"))) };
 		const TArray<TSoftClassPtr<UObject>> Classes =
 		{
@@ -2051,7 +2177,7 @@ void ULoadingFXProtoSubsystem::RunLoaderTest(bool bQuitWhenDone)
 
 	SequenceSteps.Add({ 0.5f, [this]()
 	{
-		StartLoaderCase(TEXT("12/13 Load Assets Async action: one asset and one class, owned by this subsystem"));
+		StartLoaderCase(TEXT("12/15 Load Assets Async action: one asset and one class, owned by this subsystem"));
 		ULoadingFXLoadAssetsAsyncAction* Action = ULoadingFXLoadAssetsAsyncAction::LoadAssetsAsync(GetGameInstance(),
 			{ TSoftObjectPtr<UObject>(LoaderMaterial(TEXT("M_LoadingDotRow"))) },
 			{ TSoftClassPtr<UObject>(FSoftObjectPath(LoadingFXProto::LoaderBlueprintClassPath)) },
@@ -2066,7 +2192,7 @@ void ULoadingFXProtoSubsystem::RunLoaderTest(bool bQuitWhenDone)
 
 	SequenceSteps.Add({ 1.0f, [this]()
 	{
-		StartLoaderCase(TEXT("13/13 Load Assets Async action canceled right after activation"));
+		StartLoaderCase(TEXT("13/15 Load Assets Async action canceled right after activation"));
 		ULoadingFXLoadAssetsAsyncAction* Action = ULoadingFXLoadAssetsAsyncAction::LoadAssetsAsync(GetGameInstance(),
 			{ TSoftObjectPtr<UObject>(LoaderMaterial(TEXT("M_LoadingHourglass"))) }, {}, TEXT("LFXProto.Loader 13"), this, false);
 		Action->OnProgress.AddDynamic(this, &ThisClass::HandleLoaderActionProgress);
@@ -2078,13 +2204,51 @@ void ULoadingFXProtoSubsystem::RunLoaderTest(bool bQuitWhenDone)
 			Tag, LoaderCanceledCount, LoaderCompletedCount, Action->IsActive() ? 1 : 0);
 	} });
 
-	SequenceSteps.Add({ 1.0f, [this, Loader, bQuitWhenDone]()
+	SequenceSteps.Add({ 1.0f, [this, Loader]()
 	{
 		UE_LOG(LogLoadingFXProto, Display, TEXT("%s   1 s later: canceled=%d completed=%d (expect 1, 0). Active loads (expect one: load 12, owned by this subsystem):"),
 			Tag, LoaderCanceledCount, LoaderCompletedCount);
 		Loader->DumpLoads();
 		Loader->ReleaseAll();
 		UE_LOG(LogLoadingFXProto, Display, TEXT("%s   after ReleaseAll (expect none):"), Tag);
+		Loader->DumpLoads();
+	} });
+
+	// Issue #32: with no load left, the listener's ReleaseAll releases only the load of the call.
+	SequenceSteps.Add({ 0.5f, [this, Loader, IconSubsystem]()
+	{
+		StartLoaderCase(TEXT("14/15 async with the icon flag, released from the icon's show event inside the call (no show delay)"));
+		LoadingFXProto::CallWithLoadsReleasedOnIconShow(*IconSubsystem, *Loader, [this]()
+		{
+			LoaderHandles[0] = LoadAsyncForTest({ LoaderMaterial(TEXT("M_LoadingGooey")) }, TEXT("LFXProto.Loader 14"), nullptr, true);
+		});
+		UE_LOG(LogLoadingFXProto, Display, TEXT("%s   after the call: active=%d canceled=%d, icon visible=%d requests=%d, blocking section=%d (expect 0, 0, 0 0, 0: the Bridge released its request, and the cancel callback waits for a later tick)"),
+			Tag, Loader->IsHandleActive(LoaderHandles[0]) ? 1 : 0, LoaderCanceledCount, IconSubsystem->IsIconVisible() ? 1 : 0,
+			IconSubsystem->GetRequestCount(), IconSubsystem->IsInBlockingSection() ? 1 : 0);
+	} });
+	SequenceSteps.Add({ 0.5f, [this]()
+	{
+		ReportLoaderState(TEXT("0.5 s later"), LoaderHandles[0], TEXT("active=0 completed=0 canceled=1: canceled once, not inside the call"));
+	} });
+
+	SequenceSteps.Add({ 0.2f, [this, Loader, IconSubsystem]()
+	{
+		StartLoaderCase(TEXT("15/15 sync with the icon flag, released from the icon's show event inside the call (no show delay)"));
+		TArray<UObject*> Loaded;
+		LoadingFXProto::CallWithLoadsReleasedOnIconShow(*IconSubsystem, *Loader, [this, Loader, &Loaded]()
+		{
+			LoaderHandles[0] = Loader->LoadAssetsSync({ LoaderMaterial(TEXT("M_LoadingMorph")) }, TEXT("LFXProto.Loader 15"), nullptr, true, Loaded);
+		});
+		const IGameMoviePlayer* MoviePlayer = GetMoviePlayer();
+		UE_LOG(LogLoadingFXProto, Display, TEXT("%s   returned at %.2fs: handle valid=%d, %s, icon visible=%d requests=%d, blocking section=%d MoviePlayer playing=%d (expect 0, null, 0 0, 0 0: no section for the released load, so no end-of-frame warning follows)"),
+			Tag, LoaderCaseSeconds(), LoaderHandles[0].IsValid() ? 1 : 0, *LoadingFXProto::DescribeObjects(Loaded), IconSubsystem->IsIconVisible() ? 1 : 0,
+			IconSubsystem->GetRequestCount(), IconSubsystem->IsInBlockingSection() ? 1 : 0, MoviePlayer && MoviePlayer->IsMovieCurrentlyPlaying() ? 1 : 0);
+	} });
+
+	SequenceSteps.Add({ 0.5f, [this, Loader, IconSubsystem, bQuitWhenDone]()
+	{
+		UE_LOG(LogLoadingFXProto, Display, TEXT("%s   icon requests=%d, blocking section=%d (expect 0, 0). Active loads (expect none):"),
+			Tag, IconSubsystem->GetRequestCount(), IconSubsystem->IsInBlockingSection() ? 1 : 0);
 		Loader->DumpLoads();
 
 		Loader->OnLoadStartedNative.Remove(LoaderStartedHandle);
@@ -2490,6 +2654,302 @@ void ULoadingFXProtoSubsystem::RunRemoveAllWidgetsTest(bool bQuitWhenDone)
 	} });
 
 	StartSequence();
+}
+
+void ULoadingFXProtoSubsystem::RunHandlesTest(bool bQuitWhenDone)
+{
+	static const TCHAR* const Tag = TEXT("[Handles]");
+
+	ULoadingFXIconSubsystem* IconSubsystem = GetGameInstance()->GetSubsystem<ULoadingFXIconSubsystem>();
+	ULoadingFXLoaderSubsystem* Loader = GetGameInstance()->GetSubsystem<ULoadingFXLoaderSubsystem>();
+	if (!IconSubsystem || !Loader)
+	{
+		UE_LOG(LogLoadingFXProto, Warning, TEXT("%s ULoadingFXIconSubsystem or ULoadingFXLoaderSubsystem not found"), Tag);
+		return;
+	}
+	if (IconSubsystem->IsIconVisible() || IconSubsystem->GetRequestCount() > 0)
+	{
+		UE_LOG(LogLoadingFXProto, Warning, TEXT("%s the loading icon is in use: release its requests first (LoadingFX.Icon.Hide all)"), Tag);
+		return;
+	}
+
+	SequenceSteps.Reset();
+
+	// Issue #33: Release takes the handle by reference, and a callback it sets off may store a new handle in the same
+	// variable, as a Blueprint that starts again from an event does. That new handle must survive the Release.
+	SequenceSteps.Add({ 0.5f, [this, IconSubsystem]()
+	{
+		UE_LOG(LogLoadingFXProto, Display, TEXT("[Handles] 1/2 loading icon: a listener of the hide event acquires again into the variable being released"));
+		HandlesTestIconHandle = LoadingFXProto::AcquireWithoutShowDelay(*IconSubsystem, TEXT("LFXProto.Handles Old"));
+		const FLoadingFXIconHandle OldHandle = HandlesTestIconHandle;
+
+		bool bAcquiredAgain = false;
+		const FDelegateHandle ListenerHandle = IconSubsystem->OnVisibilityChangedNative.AddLambda([this, IconSubsystem, &bAcquiredAgain](bool bVisible)
+		{
+			if (!bVisible && !bAcquiredAgain)
+			{
+				bAcquiredAgain = true;
+				HandlesTestIconHandle = IconSubsystem->Acquire(TEXT("LFXProto.Handles New"));
+				UE_LOG(LogLoadingFXProto, Display, TEXT("[Handles]   the icon hid inside Release: acquired again into the same variable"));
+			}
+		});
+
+		// Without a minimum display time the last release hides the icon at once, inside the call.
+		ULoadingFXSettings* Settings = GetMutableDefault<ULoadingFXSettings>();
+		const float SavedMinimumDisplayTime = Settings->IconMinimumDisplayTime;
+		Settings->IconMinimumDisplayTime = 0.0f;
+		const bool bReleased = IconSubsystem->Release(HandlesTestIconHandle);
+		Settings->IconMinimumDisplayTime = SavedMinimumDisplayTime;
+		IconSubsystem->OnVisibilityChangedNative.Remove(ListenerHandle);
+
+		UE_LOG(LogLoadingFXProto, Display, TEXT("[Handles]   after Release: returned=%d, acquired again=%d, old request active=%d, variable valid=%d, variable active=%d, requests=%d (expect 1, 1, 0, 1, 1, 1; the variable read 0, 0 before the fix)"),
+			bReleased ? 1 : 0, bAcquiredAgain ? 1 : 0, IconSubsystem->IsHandleActive(OldHandle) ? 1 : 0,
+			HandlesTestIconHandle.IsValid() ? 1 : 0, IconSubsystem->IsHandleActive(HandlesTestIconHandle) ? 1 : 0, IconSubsystem->GetRequestCount());
+
+		const bool bReleasedAgain = IconSubsystem->Release(HandlesTestIconHandle);
+		UE_LOG(LogLoadingFXProto, Display, TEXT("[Handles]   after releasing the new request: returned=%d, variable valid=%d, requests=%d (expect 1, 0, 0)"),
+			bReleasedAgain ? 1 : 0, HandlesTestIconHandle.IsValid() ? 1 : 0, IconSubsystem->GetRequestCount());
+	} });
+
+	SequenceSteps.Add({ 0.5f, [this, Loader]()
+	{
+		UE_LOG(LogLoadingFXProto, Display, TEXT("[Handles] 2/2 asset loader: OnCanceled loads again into the variable being released"));
+		const TArray<FSoftObjectPath> Paths = { LoadingFXProto::LoaderMaterial(TEXT("M_LoadingComet")) };
+		const TSharedRef<int32> CancelCount = MakeShared<int32>(0);
+
+		HandlesTestLoadHandle = Loader->LoadAssetsAsync(Paths, TEXT("LFXProto.Handles Old"), nullptr, false,
+			FLoadingFXLoadCompleted(), FLoadingFXLoadProgressChanged(),
+			FLoadingFXLoadCanceled::CreateWeakLambda(this, [this, Loader, Paths, CancelCount](FLoadingFXLoadHandle)
+			{
+				++*CancelCount;
+				HandlesTestLoadHandle = Loader->LoadAssetsAsync(Paths, TEXT("LFXProto.Handles New"), nullptr, false,
+					FLoadingFXLoadCompleted(), FLoadingFXLoadProgressChanged(),
+					FLoadingFXLoadCanceled::CreateWeakLambda(this, [CancelCount](FLoadingFXLoadHandle) { ++*CancelCount; }));
+				UE_LOG(LogLoadingFXProto, Display, TEXT("[Handles]   the load was canceled inside Release: loaded again into the same variable"));
+			}));
+		const FLoadingFXLoadHandle OldHandle = HandlesTestLoadHandle;
+
+		// Released in the frame it started, so it is still in flight and Release cancels it.
+		const bool bInFlight = Loader->IsLoadInProgress(HandlesTestLoadHandle);
+		const bool bReleased = Loader->Release(HandlesTestLoadHandle);
+		UE_LOG(LogLoadingFXProto, Display, TEXT("[Handles]   after Release: in flight before=%d, returned=%d, canceled=%d, old load active=%d, variable valid=%d, variable active=%d (expect 1, 1, 1, 0, 1, 1; the variable read 0, 0 before the fix)"),
+			bInFlight ? 1 : 0, bReleased ? 1 : 0, *CancelCount, Loader->IsHandleActive(OldHandle) ? 1 : 0,
+			HandlesTestLoadHandle.IsValid() ? 1 : 0, Loader->IsHandleActive(HandlesTestLoadHandle) ? 1 : 0);
+
+		const bool bReleasedAgain = Loader->Release(HandlesTestLoadHandle);
+		UE_LOG(LogLoadingFXProto, Display, TEXT("[Handles]   after releasing the new load: returned=%d, canceled=%d, variable valid=%d (expect 1, 2, 0); no load named LFXProto.Handles below:"),
+			bReleasedAgain ? 1 : 0, *CancelCount, HandlesTestLoadHandle.IsValid() ? 1 : 0);
+		Loader->DumpLoads();
+	} });
+
+	SequenceSteps.Add({ 0.5f, [IconSubsystem, bQuitWhenDone]()
+	{
+		UE_LOG(LogLoadingFXProto, Display, TEXT("[Handles] finished: icon requests=%d (expect 0)"), IconSubsystem->GetRequestCount());
+		if (bQuitWhenDone)
+		{
+			FPlatformMisc::RequestExit(false, TEXT("[Handles]"));
+		}
+	} });
+
+	StartSequence();
+}
+
+void ULoadingFXProtoSubsystem::RunEventOrderTest(bool bQuitWhenDone)
+{
+	static const TCHAR* const Tag = TEXT("[EventOrder]");
+
+	ULoadingFXIconSubsystem* IconSubsystem = GetGameInstance()->GetSubsystem<ULoadingFXIconSubsystem>();
+	if (!IconSubsystem)
+	{
+		UE_LOG(LogLoadingFXProto, Warning, TEXT("%s ULoadingFXIconSubsystem not found"), Tag);
+		return;
+	}
+	if (IconSubsystem->IsIconVisible() || IconSubsystem->GetRequestCount() > 0)
+	{
+		UE_LOG(LogLoadingFXProto, Warning, TEXT("%s the loading icon is in use: release its requests first (LoadingFX.Icon.Hide all)"), Tag);
+		return;
+	}
+
+	// Issue #34: a native listener that shows or hides the icon inside a visibility event. The recorders are bound
+	// before it, so the native one runs after it (multicast delegates call the last bound first), and the Blueprint
+	// delegate always runs after every native listener: before the fix both got the nested event first.
+	const auto StartRecording = [this, IconSubsystem]()
+	{
+		EventOrderNative.Reset();
+		EventOrderDynamic.Reset();
+		IconSubsystem->OnVisibilityChanged.AddUniqueDynamic(this, &ULoadingFXProtoSubsystem::RecordDynamicVisibilityEvent);
+		return IconSubsystem->OnVisibilityChangedNative.AddWeakLambda(this, [this](bool bVisible)
+		{
+			EventOrderNative += bVisible ? TEXT(" true") : TEXT(" false");
+		});
+	};
+	const auto StopRecording = [this, IconSubsystem](FDelegateHandle NativeRecorder)
+	{
+		IconSubsystem->OnVisibilityChangedNative.Remove(NativeRecorder);
+		IconSubsystem->OnVisibilityChanged.RemoveDynamic(this, &ULoadingFXProtoSubsystem::RecordDynamicVisibilityEvent);
+	};
+
+	SequenceSteps.Reset();
+
+	SequenceSteps.Add({ 0.5f, [this, IconSubsystem, StartRecording, StopRecording]()
+	{
+		UE_LOG(LogLoadingFXProto, Display, TEXT("[EventOrder] 1/5 a native listener releases every request on the show event (the steps of issue #34)"));
+		const LoadingFXProto::FScopedNoIconDelays NoDelays;
+		const FDelegateHandle NativeRecorder = StartRecording();
+		bool bReleased = false;
+		const FDelegateHandle Releaser = IconSubsystem->OnVisibilityChangedNative.AddLambda([IconSubsystem, &bReleased](bool bVisible)
+		{
+			if (bVisible && !bReleased)
+			{
+				bReleased = true;
+				IconSubsystem->ReleaseAll();
+			}
+		});
+
+		IconSubsystem->Acquire(TEXT("LFXProto.EventOrder"));
+
+		IconSubsystem->OnVisibilityChangedNative.Remove(Releaser);
+		StopRecording(NativeRecorder);
+		UE_LOG(LogLoadingFXProto, Display, TEXT("[EventOrder]   native recorder:%s, Blueprint delegate:%s, IsIconVisible=%d, requests=%d (expect true false, true false, 0, 0; both read false true before the fix)"),
+			*EventOrderNative, *EventOrderDynamic, IconSubsystem->IsIconVisible() ? 1 : 0, IconSubsystem->GetRequestCount());
+	} });
+
+	SequenceSteps.Add({ 0.5f, [this, IconSubsystem, StartRecording, StopRecording]()
+	{
+		UE_LOG(LogLoadingFXProto, Display, TEXT("[EventOrder] 2/5 a native listener acquires again on the hide event"));
+		const LoadingFXProto::FScopedNoIconDelays NoDelays;
+		FLoadingFXIconHandle FirstHandle = IconSubsystem->Acquire(TEXT("LFXProto.EventOrder First"));
+		const FDelegateHandle NativeRecorder = StartRecording();
+		bool bAcquiredAgain = false;
+		const FDelegateHandle Reacquirer = IconSubsystem->OnVisibilityChangedNative.AddLambda([this, IconSubsystem, &bAcquiredAgain](bool bVisible)
+		{
+			if (!bVisible && !bAcquiredAgain)
+			{
+				bAcquiredAgain = true;
+				EventOrderHandle = IconSubsystem->Acquire(TEXT("LFXProto.EventOrder Again"));
+			}
+		});
+
+		IconSubsystem->Release(FirstHandle);
+
+		IconSubsystem->OnVisibilityChangedNative.Remove(Reacquirer);
+		StopRecording(NativeRecorder);
+		UE_LOG(LogLoadingFXProto, Display, TEXT("[EventOrder]   native recorder:%s, Blueprint delegate:%s, IsIconVisible=%d, requests=%d (expect false true, false true, 1, 1; both read true false before the fix)"),
+			*EventOrderNative, *EventOrderDynamic, IconSubsystem->IsIconVisible() ? 1 : 0, IconSubsystem->GetRequestCount());
+
+		IconSubsystem->Release(EventOrderHandle);
+		UE_LOG(LogLoadingFXProto, Display, TEXT("[EventOrder]   after releasing that request: IsIconVisible=%d, requests=%d (expect 0, 0)"),
+			IconSubsystem->IsIconVisible() ? 1 : 0, IconSubsystem->GetRequestCount());
+	} });
+
+	SequenceSteps.Add({ 0.5f, [this, IconSubsystem, StartRecording, StopRecording]()
+	{
+		UE_LOG(LogLoadingFXProto, Display, TEXT("[EventOrder] 3/5 a Blueprint listener releases every request on the show event"));
+		const LoadingFXProto::FScopedNoIconDelays NoDelays;
+		const FDelegateHandle NativeRecorder = StartRecording();
+		IconSubsystem->OnVisibilityChanged.AddUniqueDynamic(this, &ULoadingFXProtoSubsystem::ReleaseAllOnShowEvent);
+
+		IconSubsystem->Acquire(TEXT("LFXProto.EventOrder"));
+
+		IconSubsystem->OnVisibilityChanged.RemoveDynamic(this, &ULoadingFXProtoSubsystem::ReleaseAllOnShowEvent);
+		StopRecording(NativeRecorder);
+		UE_LOG(LogLoadingFXProto, Display, TEXT("[EventOrder]   native recorder:%s, Blueprint delegate:%s, IsIconVisible=%d, requests=%d (expect true false, true false, 0, 0)"),
+			*EventOrderNative, *EventOrderDynamic, IconSubsystem->IsIconVisible() ? 1 : 0, IconSubsystem->GetRequestCount());
+	} });
+
+	SequenceSteps.Add({ 0.5f, [this, IconSubsystem, StartRecording, StopRecording]()
+	{
+		// The follow-up on issue #34: with every event queued, each temporary request added a show and a hide, and the
+		// queued hide came after the guard was gone, so the listener ran again on every one of them.
+		UE_LOG(LogLoadingFXProto, Display, TEXT("[EventOrder] 4/5 a native hide listener behind a scoped guard acquires and releases a temporary request"));
+		const LoadingFXProto::FScopedNoIconDelays NoDelays;
+		const FDelegateHandle NativeRecorder = StartRecording();
+		bool bBusy = false;
+		int32 Runs = 0;
+		const FDelegateHandle Guarded = IconSubsystem->OnVisibilityChangedNative.AddLambda([IconSubsystem, &bBusy, &Runs](bool bVisible)
+		{
+			// The cap only keeps the test from hanging.
+			if (bVisible || bBusy || Runs >= 10)
+			{
+				return;
+			}
+			TGuardValue<bool> Guard(bBusy, true);
+			++Runs;
+			FLoadingFXIconHandle Temporary = IconSubsystem->Acquire(TEXT("LFXProto.EventOrder Temporary"));
+			IconSubsystem->Release(Temporary);
+		});
+
+		FLoadingFXIconHandle Original = IconSubsystem->Acquire(TEXT("LFXProto.EventOrder Original"));
+		IconSubsystem->Release(Original);
+
+		IconSubsystem->OnVisibilityChangedNative.Remove(Guarded);
+		StopRecording(NativeRecorder);
+		UE_LOG(LogLoadingFXProto, Display, TEXT("[EventOrder]   listener runs=%d, native recorder:%s, Blueprint delegate:%s, IsIconVisible=%d, requests=%d (expect 1, true false, true false, 0, 0; the runs reached the test's cap of 10 with the queue)"),
+			Runs, *EventOrderNative, *EventOrderDynamic, IconSubsystem->IsIconVisible() ? 1 : 0, IconSubsystem->GetRequestCount());
+	} });
+
+	SequenceSteps.Add({ 0.5f, [IconSubsystem]()
+	{
+		UE_LOG(LogLoadingFXProto, Display, TEXT("[EventOrder] 5/5 a native listener acquires on every hide event and releases on every show event (never settles)"));
+		const LoadingFXProto::FScopedNoIconDelays NoDelays;
+		int32 Runs = 0;
+		const FDelegateHandle Toggler = IconSubsystem->OnVisibilityChangedNative.AddLambda([IconSubsystem, &Runs](bool bVisible)
+		{
+			// The cap only keeps the test from hanging; the plugin should stop well before it.
+			if (Runs >= 1000)
+			{
+				return;
+			}
+			++Runs;
+			if (bVisible)
+			{
+				IconSubsystem->ReleaseAll();
+			}
+			else
+			{
+				IconSubsystem->Acquire(TEXT("LFXProto.EventOrder Toggle"));
+			}
+		});
+
+		const double StartSeconds = FPlatformTime::Seconds();
+		IconSubsystem->Acquire(TEXT("LFXProto.EventOrder Toggle"));
+		const double Milliseconds = (FPlatformTime::Seconds() - StartSeconds) * 1000.0;
+
+		IconSubsystem->OnVisibilityChangedNative.Remove(Toggler);
+		UE_LOG(LogLoadingFXProto, Display, TEXT("[EventOrder]   listener runs=%d in %.1f ms, IsIconVisible=%d, requests=%d (expect 100 with the plugin's warning just above, 1, 1: the last event, a hide, acquired again)"),
+			Runs, Milliseconds, IconSubsystem->IsIconVisible() ? 1 : 0, IconSubsystem->GetRequestCount());
+
+		IconSubsystem->ReleaseAll();
+		UE_LOG(LogLoadingFXProto, Display, TEXT("[EventOrder]   after Release All: IsIconVisible=%d, requests=%d (expect 0, 0)"),
+			IconSubsystem->IsIconVisible() ? 1 : 0, IconSubsystem->GetRequestCount());
+	} });
+
+	SequenceSteps.Add({ 0.5f, [bQuitWhenDone]()
+	{
+		UE_LOG(LogLoadingFXProto, Display, TEXT("[EventOrder] finished"));
+		if (bQuitWhenDone)
+		{
+			FPlatformMisc::RequestExit(false, TEXT("[EventOrder]"));
+		}
+	} });
+
+	StartSequence();
+}
+
+void ULoadingFXProtoSubsystem::RecordDynamicVisibilityEvent(bool bVisible)
+{
+	EventOrderDynamic += bVisible ? TEXT(" true") : TEXT(" false");
+}
+
+void ULoadingFXProtoSubsystem::ReleaseAllOnShowEvent(bool bVisible)
+{
+	if (bVisible)
+	{
+		if (ULoadingFXIconSubsystem* IconSubsystem = GetGameInstance()->GetSubsystem<ULoadingFXIconSubsystem>())
+		{
+			IconSubsystem->ReleaseAll();
+		}
+	}
 }
 
 void ULoadingFXProtoSubsystem::StartSectionCase(const FString& Description)
