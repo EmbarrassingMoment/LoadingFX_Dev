@@ -91,9 +91,24 @@ FLoadingFXLoadHandle ULoadingFXLoaderSubsystem::LoadAssetsAsync(
 	FLoadingFXLoadCanceled OnCanceled)
 {
 	FLoadingFXLoadHandle Handle;
+	StartAsyncLoad(Handle, Paths, Reason, Owner, bShowLoadingIcon, MoveTemp(OnCompleted), MoveTemp(OnProgressChanged), MoveTemp(OnCanceled));
+	return Handle;
+}
+
+void ULoadingFXLoaderSubsystem::StartAsyncLoad(
+	FLoadingFXLoadHandle& OutHandle,
+	const TArray<FSoftObjectPath>& Paths,
+	FName Reason,
+	UObject* Owner,
+	bool bShowLoadingIcon,
+	FLoadingFXLoadCompleted&& OnCompleted,
+	FLoadingFXLoadProgressChanged&& OnProgressChanged,
+	FLoadingFXLoadCanceled&& OnCanceled)
+{
+	OutHandle.Invalidate();
 	if (!CanStartLoad(TEXT("LoadAssetsAsync"), Reason, Owner))
 	{
-		return Handle;
+		return;
 	}
 
 	FLoad& NewLoad = AddLoad(Paths, Reason, Owner, /*bSync*/ false, bShowLoadingIcon);
@@ -102,7 +117,7 @@ FLoadingFXLoadHandle ULoadingFXLoaderSubsystem::LoadAssetsAsync(
 	NewLoad.OnCanceled = MoveTemp(OnCanceled);
 	NewLoad.bInLoadCall = true;
 	const int32 Id = NewLoad.Id;
-	Handle.Id = Id;
+	OutHandle.Id = Id;
 
 	OnLoadStartedNative.Broadcast(MakeInfo(NewLoad, /*bCanceled*/ false));
 
@@ -110,7 +125,7 @@ FLoadingFXLoadHandle ULoadingFXLoaderSubsystem::LoadAssetsAsync(
 	FLoad* Load = FindLoad(Id);
 	if (!Load)
 	{
-		return Handle;
+		return;
 	}
 
 	TArray<FSoftObjectPath> Targets = LoadingFXLoaderPrivate::GetTargets(Load->Paths);
@@ -133,7 +148,7 @@ FLoadingFXLoadHandle ULoadingFXLoaderSubsystem::LoadAssetsAsync(
 			{
 				StreamableHandle->CancelHandle();
 			}
-			return Handle;
+			return;
 		}
 		Load->StreamableHandle = StreamableHandle;
 	}
@@ -148,7 +163,6 @@ FLoadingFXLoadHandle ULoadingFXLoaderSubsystem::LoadAssetsAsync(
 	{
 		StreamableHandle->BindUpdateDelegate(FStreamableUpdateDelegate::CreateUObject(this, &ThisClass::HandleStreamableUpdated, Id));
 	}
-	return Handle;
 }
 
 FLoadingFXLoadHandle ULoadingFXLoaderSubsystem::LoadAssetsSync(
@@ -257,10 +271,7 @@ void ULoadingFXLoaderSubsystem::ReleaseAll()
 		Ids.Add(Load.Id);
 	}
 	UE_LOG(LogLoadingFXLoader, Verbose, TEXT("ReleaseAll: releasing %d load(s)."), Ids.Num());
-	for (const int32 Id : Ids)
-	{
-		ReleaseInternal(Id, TEXT("ReleaseAll"));
-	}
+	ReleaseActiveLoads(Ids, TEXT("ReleaseAll"));
 }
 
 bool ULoadingFXLoaderSubsystem::IsHandleActive(const FLoadingFXLoadHandle& Handle) const
@@ -503,10 +514,11 @@ void ULoadingFXLoaderSubsystem::QueueDeferredCallback(FDeferredCallback&& Callba
 
 bool ULoadingFXLoaderSubsystem::TickDeferredCallbacks(float /*DeltaTime*/)
 {
-	// Callbacks may queue more: those wait for the next tick.
+	// Callbacks may queue more: those wait for the next tick. This ticker stays registered for them, because the core
+	// ticker runs one added during its tick in that same tick: an OnCompleted that starts another load with nothing to
+	// load would never let the frame end.
 	const TArray<FDeferredCallback> Callbacks = MoveTemp(DeferredCallbacks);
 	DeferredCallbacks.Reset();
-	DeferredCallbackTickerHandle.Reset();
 
 	for (const FDeferredCallback& Callback : Callbacks)
 	{
@@ -532,8 +544,12 @@ bool ULoadingFXLoaderSubsystem::TickDeferredCallbacks(float /*DeltaTime*/)
 		}
 	}
 
-	// A new ticker was added if more were queued meanwhile; this one is done.
-	return false;
+	const bool bKeepTicking = DeferredCallbacks.Num() > 0;
+	if (!bKeepTicking)
+	{
+		DeferredCallbackTickerHandle.Reset();
+	}
+	return bKeepTicking;
 }
 
 bool ULoadingFXLoaderSubsystem::ReleaseInternal(int32 Id, const TCHAR* Context)
@@ -587,6 +603,19 @@ bool ULoadingFXLoaderSubsystem::ReleaseInternal(int32 Id, const TCHAR* Context)
 	return true;
 }
 
+void ULoadingFXLoaderSubsystem::ReleaseActiveLoads(TConstArrayView<int32> Ids, const TCHAR* Context)
+{
+	for (const int32 Id : Ids)
+	{
+		// The OnCanceled of an earlier one may have released this one, which is no reason for the warning about a handle
+		// released twice.
+		if (FindLoad(Id))
+		{
+			ReleaseInternal(Id, Context);
+		}
+	}
+}
+
 bool ULoadingFXLoaderSubsystem::TickOwnerWatch(float /*DeltaTime*/)
 {
 	TArray<int32, TInlineAllocator<8>> Expired;
@@ -597,12 +626,9 @@ bool ULoadingFXLoaderSubsystem::TickOwnerWatch(float /*DeltaTime*/)
 			Expired.Add(Load.Id);
 		}
 	}
-	for (const int32 Id : Expired)
-	{
-		ReleaseInternal(Id, TEXT("Owner destroyed"));
-	}
+	ReleaseActiveLoads(Expired, TEXT("Owner destroyed"));
 
-	// Keep ticking only while some load still has an owner to watch. ReleaseInternal may have run callbacks that
+	// Keep ticking only while some load still has an owner to watch. ReleaseActiveLoads may have run callbacks that
 	// started new owned loads, which found this ticker still registered.
 	const bool bKeepTicking = Loads.ContainsByPredicate([](const FLoad& Load) { return Load.bHasOwner; });
 	if (!bKeepTicking)

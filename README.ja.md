@@ -205,7 +205,7 @@ Loader->LoadAssetsSync(Paths, TEXT("Portrait"), this, false, Loaded);
 
 `BeginBlockingSection` / `EndBlockingSection` が手動の形です。スコープなら終了を呼び忘れることがありません。
 
-セクションが MoviePlayer を引き継ぐのは、アイコンが要求されていて（先に `Acquire` してください）、ほかのローディング画面が出ていないときだけです。MoviePlayer が使えない環境（エディタ、PIE、`-NoLoadingScreen`）では何もしません。引き継ぐと、ごく短い処理でもその時点で画面がローディング画面の背景色に変わります。セクションは入れ子にでき、MoviePlayer を開始・停止するのは一番外側のセクションだけです。
+セクションが MoviePlayer を引き継ぐのは、アイコンが要求されていて（先に `Acquire` してください）、ほかのローディング画面が出ていないときだけです。MoviePlayer が使えない環境（エディタ、PIE、`-NoLoadingScreen`）では何もしません。引き継ぐと、ごく短い処理でもその時点で画面がローディング画面の背景色に変わります。セクションは入れ子にできます。MoviePlayer は、アイコンが要求されている状態で始まった最初のセクションが開始し、そのセクションの終わりで停止します。
 
 ## 動かしてみる: サンプル
 

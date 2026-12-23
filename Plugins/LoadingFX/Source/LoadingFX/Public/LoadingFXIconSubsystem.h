@@ -125,7 +125,8 @@ public:
 	 * Marks the start of work that blocks the game thread (a sync load, for example), so the icon keeps animating
 	 * through it. If the icon is requested at that moment (also within the show delay), MoviePlayer takes over and draws
 	 * it on the loading screen color until the matching EndBlockingSection; otherwise nothing changes and the game just
-	 * hitches. Sections nest, and only the outermost one starts and stops MoviePlayer.
+	 * hitches. Sections nest: the first one that finds the icon requested starts MoviePlayer, and its end stops it. The
+	 * sections inside it start nothing of their own.
 	 * Does nothing where MoviePlayer is unavailable (editor, PIE, -NoLoadingScreen) or while another loading screen is
 	 * set up or playing. Inside the Slate tick (a widget's Tick, for example) MoviePlayer cannot draw, so nothing takes
 	 * over there either: the icon freezes for the section, with a warning.
@@ -137,9 +138,9 @@ public:
 	void BeginBlockingSection(FName Reason);
 
 	/**
-	 * Ends the section started by the matching BeginBlockingSection. The outermost one waits for MoviePlayer to finish, puts
-	 * the game viewport back and returns the focus to the widget that had it (a menu button that started the work, for
-	 * example), which MoviePlayer would otherwise leave on the game viewport.
+	 * Ends the section started by the matching BeginBlockingSection. If that one started MoviePlayer, this waits for it to
+	 * finish, puts the game viewport back and returns the focus to the widget that had it (a menu button that started the
+	 * work, for example), which MoviePlayer would otherwise leave on the game viewport.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LoadingFX")
 	void EndBlockingSection();
@@ -269,12 +270,15 @@ private:
 	FDelegateHandle ViewportCreatedHandle;
 	FDelegateHandle PrepareLoadingScreenHandle;
 
-	/** Nesting depth of BeginBlockingSection, and whether the outermost section started MoviePlayer. */
+	/** Nesting depth of BeginBlockingSection, and the reason of the outermost section. */
 	int32 BlockingSectionDepth = 0;
-	bool bBlockingSectionPlaysMovie = false;
 	FName BlockingSectionReason;
-	double BlockingSectionStartSeconds = 0.0;
 	FDelegateHandle BlockingSectionEndFrameHandle;
+
+	/** The depth of the section that started MoviePlayer (0 = none), its reason and when it began. */
+	int32 BlockingSectionMovieDepth = 0;
+	FName BlockingSectionMovieReason;
+	double BlockingSectionMovieStartSeconds = 0.0;
 
 	/** Registered only while some request has an owner to watch. */
 	FTSTicker::FDelegateHandle OwnerWatchTickerHandle;

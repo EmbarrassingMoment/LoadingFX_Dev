@@ -696,6 +696,17 @@ namespace LoadingFXProto
 			}
 		}));
 
+	static FAutoConsoleCommandWithWorldAndArgs LoaderCallbacksCommand(
+		TEXT("LFXProto.LoaderCallbacks"),
+		TEXT("Verification prototype: check loads started, canceled and released from the asset loader's own callbacks and from the icon's show event. Args: [quit]"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			if (ULoadingFXProtoSubsystem* Subsystem = FindSubsystem(World))
+			{
+				Subsystem->RunLoaderCallbacksTest(Args.Contains(TEXT("quit")));
+			}
+		}));
+
 	static FAutoConsoleCommandWithWorldAndArgs EventOrderCommand(
 		TEXT("LFXProto.EventOrder"),
 		TEXT("Verification prototype: check that the loading icon's visibility events reach every listener in order when a listener shows or hides the icon inside one, and that listeners which never settle are stopped. Args: [quit]"),
@@ -2200,7 +2211,7 @@ void ULoadingFXProtoSubsystem::RunLoaderTest(bool bQuitWhenDone)
 		Action->OnCanceled.AddDynamic(this, &ThisClass::HandleLoaderActionCanceled);
 		Action->Activate();
 		Action->Cancel();
-		UE_LOG(LogLoadingFXProto, Display, TEXT("%s   right after Cancel: canceled=%d completed=%d active=%d (expect 1, 0, 1: IsActive stays true after SetReadyToDestroy)"),
+		UE_LOG(LogLoadingFXProto, Display, TEXT("%s   right after Cancel: canceled=%d completed=%d active=%d (expect 1, 0, and 1 in 5.5 or 0 from 5.8 on: whether SetReadyToDestroy clears the registration)"),
 			Tag, LoaderCanceledCount, LoaderCompletedCount, Action->IsActive() ? 1 : 0);
 	} });
 
@@ -2389,7 +2400,7 @@ void ULoadingFXProtoSubsystem::RunBlockingSectionTest(bool bQuitWhenDone)
 
 	SequenceSteps.Add({ 0.5f, [this, IconSubsystem]()
 	{
-		StartSectionCase(TEXT("1/12 the Blueprint entry points"));
+		StartSectionCase(TEXT("1/14 the Blueprint entry points"));
 		for (const TCHAR* Name : { TEXT("BeginBlockingSection"), TEXT("EndBlockingSection"), TEXT("IsInBlockingSection") })
 		{
 			const UFunction* Function = IconSubsystem->FindFunction(Name);
@@ -2401,7 +2412,7 @@ void ULoadingFXProtoSubsystem::RunBlockingSectionTest(bool bQuitWhenDone)
 
 	SequenceSteps.Add({ 0.5f, [this, IconSubsystem]()
 	{
-		StartSectionCase(TEXT("2/12 Begin / End in the world tick, icon visible, 1.5 s of blocking work"));
+		StartSectionCase(TEXT("2/14 Begin / End in the world tick, icon visible, 1.5 s of blocking work"));
 		SectionIconHandle = LoadingFXProto::AcquireWithoutShowDelay(*IconSubsystem, TEXT("LFXProto.BlockingSection"));
 		RunInWorldTick([this]()
 		{
@@ -2415,7 +2426,7 @@ void ULoadingFXProtoSubsystem::RunBlockingSectionTest(bool bQuitWhenDone)
 
 	SequenceSteps.Add({ 2.5f, [this]()
 	{
-		StartSectionCase(TEXT("3/12 Begin without End in the world tick (a Blueprint path that skips End), 0.5 s of blocking work"));
+		StartSectionCase(TEXT("3/14 Begin without End in the world tick (a Blueprint path that skips End), 0.5 s of blocking work"));
 		RunInWorldTick([this]()
 		{
 			SectionCaseStartFrame = GFrameCounter;
@@ -2431,7 +2442,7 @@ void ULoadingFXProtoSubsystem::RunBlockingSectionTest(bool bQuitWhenDone)
 
 	SequenceSteps.Add({ 1.5f, [this]()
 	{
-		StartSectionCase(TEXT("4/12 the next section takes over again, 1 s of blocking work"));
+		StartSectionCase(TEXT("4/14 the next section takes over again, 1 s of blocking work"));
 		RunInWorldTick([this]()
 		{
 			CallIconFunction(TEXT("BeginBlockingSection LFXProto.Section4"));
@@ -2444,7 +2455,7 @@ void ULoadingFXProtoSubsystem::RunBlockingSectionTest(bool bQuitWhenDone)
 
 	SequenceSteps.Add({ 2.0f, [this]()
 	{
-		StartSectionCase(TEXT("5/12 Begin without End after the engine tick (a core ticker), 0.3 s of blocking work"));
+		StartSectionCase(TEXT("5/14 Begin without End after the engine tick (a core ticker), 0.3 s of blocking work"));
 		CallIconFunction(TEXT("BeginBlockingSection LFXProto.Section5"));
 		SimulateBlockingWork(0.3f, false);
 		ReportSectionState(TEXT("returning without End"), TEXT("in section=1 MoviePlayer playing=1; the plugin warns and stops MoviePlayer at the end of this frame"));
@@ -2456,7 +2467,7 @@ void ULoadingFXProtoSubsystem::RunBlockingSectionTest(bool bQuitWhenDone)
 
 	SequenceSteps.Add({ 1.0f, [this, Loader]()
 	{
-		StartSectionCase(TEXT("6/12 a sync load through the loader nested in a section, then an End too many"));
+		StartSectionCase(TEXT("6/14 a sync load through the loader nested in a section, then an End too many"));
 		RunInWorldTick([this, Loader]()
 		{
 			CallIconFunction(TEXT("BeginBlockingSection LFXProto.Section6"));
@@ -2475,7 +2486,7 @@ void ULoadingFXProtoSubsystem::RunBlockingSectionTest(bool bQuitWhenDone)
 
 	SequenceSteps.Add({ 1.5f, [this]()
 	{
-		StartSectionCase(TEXT("7/12 Begin / End inside a button's OnClicked (Slate input routing), 1 s of blocking work"));
+		StartSectionCase(TEXT("7/14 Begin / End inside a button's OnClicked (Slate input routing), 1 s of blocking work"));
 		ShowSectionButton();
 	} });
 	SequenceSteps.Add({ 0.5f, [this]()
@@ -2492,7 +2503,7 @@ void ULoadingFXProtoSubsystem::RunBlockingSectionTest(bool bQuitWhenDone)
 
 	SequenceSteps.Add({ 1.5f, [this]()
 	{
-		StartSectionCase(TEXT("8/12 Begin / End on a mouse press posted to the Windows message queue, as a real click arrives, 1 s of blocking work"));
+		StartSectionCase(TEXT("8/14 Begin / End on a mouse press posted to the Windows message queue, as a real click arrives, 1 s of blocking work"));
 		RunOnPostedMousePress([this]()
 		{
 			UE_LOG(LogLoadingFXProto, Display, TEXT("[Section]   on the press: Slate ticking=%d (expect 0)"), FSlateApplication::Get().IsTicking() ? 1 : 0);
@@ -2506,7 +2517,7 @@ void ULoadingFXProtoSubsystem::RunBlockingSectionTest(bool bQuitWhenDone)
 
 	SequenceSteps.Add({ 2.0f, [this]()
 	{
-		StartSectionCase(TEXT("9/12 Begin / End in a widget's Tick (inside FSlateApplication::Tick), 1 s of blocking work"));
+		StartSectionCase(TEXT("9/14 Begin / End in a widget's Tick (inside FSlateApplication::Tick), 1 s of blocking work"));
 		RunInWidgetTick([this]()
 		{
 			CallIconFunction(TEXT("BeginBlockingSection LFXProto.Section9"));
@@ -2519,7 +2530,7 @@ void ULoadingFXProtoSubsystem::RunBlockingSectionTest(bool bQuitWhenDone)
 
 	SequenceSteps.Add({ 2.0f, [this, Loader]()
 	{
-		StartSectionCase(TEXT("10/12 a sync load with the icon in a widget's Tick"));
+		StartSectionCase(TEXT("10/14 a sync load with the icon in a widget's Tick"));
 		RunInWidgetTick([this, Loader]()
 		{
 			TArray<UObject*> Loaded;
@@ -2532,7 +2543,7 @@ void ULoadingFXProtoSubsystem::RunBlockingSectionTest(bool bQuitWhenDone)
 
 	SequenceSteps.Add({ 1.0f, [this]()
 	{
-		StartSectionCase(TEXT("11/12 Begin / End in a Slate post tick callback, 0.5 s of blocking work"));
+		StartSectionCase(TEXT("11/14 Begin / End in a Slate post tick callback, 0.5 s of blocking work"));
 		bSectionPostTickDone = false;
 		SectionPostTickHandle = FSlateApplication::Get().OnPostTick().AddWeakLambda(this, [this](float)
 		{
@@ -2552,7 +2563,7 @@ void ULoadingFXProtoSubsystem::RunBlockingSectionTest(bool bQuitWhenDone)
 	SequenceSteps.Add({ 1.5f, [this]()
 	{
 		FSlateApplication::Get().OnPostTick().Remove(SectionPostTickHandle);
-		StartSectionCase(TEXT("12/12 a section outside the Slate tick takes over again, 0.5 s of blocking work"));
+		StartSectionCase(TEXT("12/14 a section outside the Slate tick takes over again, 0.5 s of blocking work"));
 		RunInWorldTick([this]()
 		{
 			CallIconFunction(TEXT("BeginBlockingSection LFXProto.Section12"));
@@ -2563,7 +2574,65 @@ void ULoadingFXProtoSubsystem::RunBlockingSectionTest(bool bQuitWhenDone)
 		});
 	} });
 
-	SequenceSteps.Add({ 1.5f, [this, IconSubsystem, bQuitWhenDone]()
+	SequenceSteps.Add({ 1.0f, [this, IconSubsystem]() { IconSubsystem->Release(SectionIconHandle); } });
+	SequenceSteps.Add({ 1.5f, [this, Loader, IconSubsystem]()
+	{
+		StartSectionCase(TEXT("13/14 a section begun without the icon, with two sync loads in it: one with the icon (+1 s simulated), one without"));
+		RunInWorldTick([this, Loader, IconSubsystem]()
+		{
+			CallIconFunction(TEXT("BeginBlockingSection LFXProto.Section13"));
+			ReportSectionState(*FString::Printf(TEXT("after Begin (icon requests=%d)"), IconSubsystem->GetRequestCount()), TEXT("requests=0; in section=1 MoviePlayer playing=0: no icon, no loading screen"));
+
+			// Bound after the Bridge, so it runs before the Bridge ends its section.
+			const FDelegateHandle EndedHandle = Loader->OnLoadEndedNative.AddWeakLambda(this, [this](const FLoadingFXLoadInfo& Info)
+			{
+				ReportSectionState(*FString::Printf(TEXT("at the end of '%s'"), *Info.Reason.ToString()), Info.bShowLoadingIcon
+					? TEXT("in section=1 MoviePlayer playing=1: the load asked for the icon (0 before the fix)")
+					: TEXT("in section=1 MoviePlayer playing=0: nobody asked for the icon"));
+				if (Info.bShowLoadingIcon)
+				{
+					SimulateBlockingWork(1.0f, false);
+				}
+			});
+			TArray<UObject*> Loaded;
+			FLoadingFXLoadHandle WithIcon = Loader->LoadAssetsSync({ LoadingFXProto::LoaderMaterial(TEXT("M_LoadingRadar")) }, TEXT("LFXProto.Section13Icon"), nullptr, true, Loaded);
+			ReportSectionState(*FString::Printf(TEXT("after the load with the icon (icon requests=%d)"), IconSubsystem->GetRequestCount()),
+				TEXT("requests=0; in section=1 MoviePlayer playing=0, about 1 s after the case started: the load's own section stopped it"));
+
+			// The icon, on the loading screen since the show delay ended, is held for the minimum display time and would
+			// carry the next section too: put it away first.
+			ULoadingFXSettings* Settings = GetMutableDefault<ULoadingFXSettings>();
+			const float SavedMinimumDisplayTime = Settings->IconMinimumDisplayTime;
+			Settings->IconMinimumDisplayTime = 0.0f;
+			FLoadingFXIconHandle Temporary = IconSubsystem->Acquire(TEXT("LFXProto.Section13"));
+			IconSubsystem->Release(Temporary);
+			Settings->IconMinimumDisplayTime = SavedMinimumDisplayTime;
+
+			FLoadingFXLoadHandle WithoutIcon = Loader->LoadAssetsSync({ LoadingFXProto::LoaderMaterial(TEXT("M_LoadingRadar")) }, TEXT("LFXProto.Section13Plain"), nullptr, false, Loaded);
+			Loader->OnLoadEndedNative.Remove(EndedHandle);
+			CallIconFunction(TEXT("EndBlockingSection"));
+			ReportSectionState(TEXT("after End"), TEXT("in section=0 MoviePlayer playing=0"));
+			Loader->Release(WithIcon);
+			Loader->Release(WithoutIcon);
+		});
+	} });
+
+	SequenceSteps.Add({ 2.0f, [this, IconSubsystem]()
+	{
+		StartSectionCase(TEXT("14/14 two nested sections, the icon acquired between them, neither ended (a core ticker), 0.3 s of blocking work"));
+		CallIconFunction(TEXT("BeginBlockingSection LFXProto.Section14Outer"));
+		SectionIconHandle = LoadingFXProto::AcquireWithoutShowDelay(*IconSubsystem, TEXT("LFXProto.BlockingSection"));
+		CallIconFunction(TEXT("BeginBlockingSection LFXProto.Section14Inner"));
+		SimulateBlockingWork(0.3f, false);
+		ReportSectionState(TEXT("returning without End"), TEXT("in section=1 MoviePlayer playing=1; the plugin warns once (depth 2) and stops MoviePlayer at the end of this frame"));
+		RunInWorldTick([this, IconSubsystem]()
+		{
+			ReportSectionState(TEXT("in the next world tick"), TEXT("frame +1: in section=0 MoviePlayer playing=0"));
+			IconSubsystem->Release(SectionIconHandle);
+		});
+	} });
+
+	SequenceSteps.Add({ 2.0f, [this, bQuitWhenDone]()
 	{
 		HideSectionButton();
 		HideSectionTickWidget();
@@ -2572,7 +2641,6 @@ void ULoadingFXProtoSubsystem::RunBlockingSectionTest(bool bQuitWhenDone)
 			FSlateApplication::Get().UnregisterInputPreProcessor(SectionMousePress);
 			SectionMousePress.Reset();
 		}
-		IconSubsystem->Release(SectionIconHandle);
 		UE_LOG(LogLoadingFXProto, Display, TEXT("[Section] finished"));
 		if (bQuitWhenDone)
 		{
@@ -2748,6 +2816,187 @@ void ULoadingFXProtoSubsystem::RunHandlesTest(bool bQuitWhenDone)
 		if (bQuitWhenDone)
 		{
 			FPlatformMisc::RequestExit(false, TEXT("[Handles]"));
+		}
+	} });
+
+	StartSequence();
+}
+
+void ULoadingFXProtoSubsystem::LoadInChain(const TArray<FSoftObjectPath>& Paths)
+{
+	ULoadingFXLoaderSubsystem* Loader = GetGameInstance()->GetSubsystem<ULoadingFXLoaderSubsystem>();
+	Loader->LoadAssetsAsync(Paths, TEXT("LFXProto.Chain"), nullptr, false,
+		FLoadingFXLoadCompleted::CreateWeakLambda(this, [this, Loader, Paths](FLoadingFXLoadHandle Handle, const TArray<UObject*>&)
+		{
+			Loader->Release(Handle);
+			++LoadChainCount;
+			LoadChainFrameCount = LoadChainFrame == GFrameCounter ? LoadChainFrameCount + 1 : 1;
+			LoadChainFrame = GFrameCounter;
+			LoadChainMaxPerFrame = FMath::Max(LoadChainMaxPerFrame, LoadChainFrameCount);
+
+			// The cap only keeps the test from hanging.
+			if (bLoadChainRunning && LoadChainFrameCount < 1000)
+			{
+				LoadInChain(Paths);
+			}
+		}));
+}
+
+void ULoadingFXProtoSubsystem::StartLoadsReleasingEachOther(UObject* Owner)
+{
+	ULoadingFXLoaderSubsystem* Loader = GetGameInstance()->GetSubsystem<ULoadingFXLoaderSubsystem>();
+	LoaderHandles[0] = Loader->LoadAssetsAsync({ LoadingFXProto::LoaderMaterial(TEXT("M_LoadingChase")) }, TEXT("LFXProto.CallbacksA"), Owner, false,
+		FLoadingFXLoadCompleted(), FLoadingFXLoadProgressChanged(),
+		FLoadingFXLoadCanceled::CreateWeakLambda(this, [this, Loader](FLoadingFXLoadHandle)
+		{
+			const bool bReleased = Loader->Release(LoaderHandles[1]);
+			UE_LOG(LogLoadingFXProto, Display, TEXT("[Callbacks]   load A canceled: releasing load B returned %d (expect 1)"), bReleased ? 1 : 0);
+		}));
+	LoaderHandles[1] = Loader->LoadAssetsAsync({ LoadingFXProto::LoaderMaterial(TEXT("M_LoadingMorph")) }, TEXT("LFXProto.CallbacksB"), Owner, false, FLoadingFXLoadCompleted());
+}
+
+void ULoadingFXProtoSubsystem::RunLoaderCallbacksTest(bool bQuitWhenDone)
+{
+	static const TCHAR* const Tag = TEXT("[Callbacks]");
+
+	ULoadingFXIconSubsystem* IconSubsystem = GetGameInstance()->GetSubsystem<ULoadingFXIconSubsystem>();
+	ULoadingFXLoaderSubsystem* Loader = GetGameInstance()->GetSubsystem<ULoadingFXLoaderSubsystem>();
+	IConsoleVariable* DelayFrames = IConsoleManager::Get().FindConsoleVariable(TEXT("s.StreamableDelegateDelayFrames"));
+	if (!IconSubsystem || !Loader || !DelayFrames)
+	{
+		UE_LOG(LogLoadingFXProto, Warning, TEXT("%s ULoadingFXIconSubsystem, ULoadingFXLoaderSubsystem or s.StreamableDelegateDelayFrames not found"), Tag);
+		return;
+	}
+	if (IconSubsystem->IsIconVisible() || IconSubsystem->GetRequestCount() > 0)
+	{
+		UE_LOG(LogLoadingFXProto, Warning, TEXT("%s the loading icon is in use: release its requests first (LoadingFX.Icon.Hide all)"), Tag);
+		return;
+	}
+
+	const auto StartChain = [this](const TArray<FSoftObjectPath>& Paths)
+	{
+		bLoadChainRunning = true;
+		LoadChainCount = LoadChainFrameCount = LoadChainMaxPerFrame = 0;
+		LoadInChain(Paths);
+	};
+	const auto EndChain = [this]()
+	{
+		bLoadChainRunning = false;
+		UE_LOG(LogLoadingFXProto, Display, TEXT("[Callbacks]   after 0.5 s: %d completion(s), at most %d in one frame (expect many, 1; 1000, the test's cap, before the fix: the frame never ended)"),
+			LoadChainCount, LoadChainMaxPerFrame);
+	};
+	const TArray<FSoftObjectPath> InMemory = { LoadingFXProto::LoaderMaterial(TEXT("M_LoadingDotRing")) };
+	const int32 SavedDelayFrames = DelayFrames->GetInt();
+
+	SequenceSteps.Reset();
+
+	// The loader finishes a load with nothing to load on the next tick of the core ticker, which also runs the tickers
+	// added during its own tick.
+	SequenceSteps.Add({ 0.5f, [StartChain]()
+	{
+		UE_LOG(LogLoadingFXProto, Display, TEXT("[Callbacks] 1/6 the OnCompleted of a load with no assets starts the next one"));
+		StartChain({});
+	} });
+	SequenceSteps.Add({ 0.5f, EndChain });
+
+	SequenceSteps.Add({ 0.5f, [StartChain, InMemory, DelayFrames]()
+	{
+		UE_LOG(LogLoadingFXProto, Display, TEXT("[Callbacks] 2/6 the same with an asset in memory and s.StreamableDelegateDelayFrames 0"));
+		DelayFrames->Set(0, ECVF_SetByConsole);
+		StartChain(InMemory);
+	} });
+	SequenceSteps.Add({ 0.5f, [EndChain, DelayFrames, SavedDelayFrames]()
+	{
+		EndChain();
+		DelayFrames->Set(SavedDelayFrames, ECVF_SetByConsole);
+	} });
+
+	// The node returns the action before it activates it, so a Blueprint can cancel from the icon's show event.
+	const auto RunAction = [this, IconSubsystem](const TCHAR* Material, bool bCancelOnShow, bool bCancelAfterwards)
+	{
+		LoaderCaseStartSeconds = FPlatformTime::Seconds();
+		LoaderCompletedCount = LoaderCanceledCount = 0;
+		CallbackTestAction = ULoadingFXLoadAssetsAsyncAction::LoadAssetsAsync(GetGameInstance(),
+			{ TSoftObjectPtr<UObject>(LoadingFXProto::LoaderMaterial(Material)) }, {}, TEXT("LFXProto.CallbacksAction"), this, true);
+		CallbackTestAction->OnCompleted.AddDynamic(this, &ThisClass::HandleLoaderActionCompleted);
+		CallbackTestAction->OnCanceled.AddDynamic(this, &ThisClass::HandleLoaderActionCanceled);
+
+		const LoadingFXProto::FScopedNoIconDelays NoDelays;
+		int32 Shown = 0;
+		const FDelegateHandle Canceler = IconSubsystem->OnVisibilityChangedNative.AddLambda([this, bCancelOnShow, &Shown](bool bVisible)
+		{
+			if (bVisible)
+			{
+				++Shown;
+				if (bCancelOnShow)
+				{
+					CallbackTestAction->Cancel();
+				}
+			}
+		});
+		CallbackTestAction->Activate();
+		IconSubsystem->OnVisibilityChangedNative.Remove(Canceler);
+		UE_LOG(LogLoadingFXProto, Display, TEXT("[Callbacks]   after the node: icon shown %d time(s), icon requests=%d, completed=%d canceled=%d (expect 1, %d, 0 0: no event fires inside the node)"),
+			Shown, IconSubsystem->GetRequestCount(), LoaderCompletedCount, LoaderCanceledCount, bCancelOnShow ? 0 : 1);
+
+		if (bCancelAfterwards)
+		{
+			CallbackTestAction->Cancel();
+			UE_LOG(LogLoadingFXProto, Display, TEXT("[Callbacks]   after another Cancel: icon requests=%d"), IconSubsystem->GetRequestCount());
+		}
+
+		// Only the game instance keeps the action now. A GC before the next tick must not lose its On Canceled.
+		CallbackTestAction = nullptr;
+		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, true);
+	};
+	const auto ReportAction = [this, Loader, IconSubsystem]()
+	{
+		UE_LOG(LogLoadingFXProto, Display, TEXT("[Callbacks]   0.5 s later: completed=%d canceled=%d, icon requests=%d (expect 0 1, 0). Active loads (expect none):"),
+			LoaderCompletedCount, LoaderCanceledCount, IconSubsystem->GetRequestCount());
+		Loader->DumpLoads();
+		Loader->ReleaseAll();
+	};
+
+	SequenceSteps.Add({ 0.5f, [RunAction]()
+	{
+		UE_LOG(LogLoadingFXProto, Display, TEXT("[Callbacks] 3/6 Load Assets Async with the icon, Cancel from the icon's show event inside the node (no show delay)"));
+		RunAction(TEXT("M_LoadingGooey"), /*bCancelOnShow*/ true, /*bCancelAfterwards*/ false);
+	} });
+	SequenceSteps.Add({ 0.5f, ReportAction });
+	SequenceSteps.Add({ 0.5f, [RunAction]()
+	{
+		UE_LOG(LogLoadingFXProto, Display, TEXT("[Callbacks] 4/6 the same, with a second Cancel right after the node"));
+		RunAction(TEXT("M_LoadingHoneycomb"), /*bCancelOnShow*/ true, /*bCancelAfterwards*/ true);
+	} });
+	SequenceSteps.Add({ 0.5f, ReportAction });
+
+	SequenceSteps.Add({ 0.5f, [this, Loader]()
+	{
+		UE_LOG(LogLoadingFXProto, Display, TEXT("[Callbacks] 5/6 ReleaseAll with loads A and B in flight, A's OnCanceled releasing B"));
+		StartLoadsReleasingEachOther(nullptr);
+		Loader->ReleaseAll();
+		UE_LOG(LogLoadingFXProto, Display, TEXT("[Callbacks]   released: active A=%d B=%d (expect 0 0, and no warning about a load that is not active above)"),
+			Loader->IsHandleActive(LoaderHandles[0]) ? 1 : 0, Loader->IsHandleActive(LoaderHandles[1]) ? 1 : 0);
+	} });
+
+	SequenceSteps.Add({ 0.5f, [this]()
+	{
+		UE_LOG(LogLoadingFXProto, Display, TEXT("[Callbacks] 6/6 the owner of loads A and B destroyed while they are in flight, A's OnCanceled releasing B"));
+		AActor* Owner = GetWorld() ? GetWorld()->SpawnActor<AActor>() : nullptr;
+		StartLoadsReleasingEachOther(Owner);
+		if (Owner)
+		{
+			Owner->Destroy();
+		}
+	} });
+	SequenceSteps.Add({ 0.5f, [this, Loader, IconSubsystem, bQuitWhenDone]()
+	{
+		UE_LOG(LogLoadingFXProto, Display, TEXT("[Callbacks]   0.5 s later: active A=%d B=%d (expect 0 0, and no warning about a load that is not active above)"),
+			Loader->IsHandleActive(LoaderHandles[0]) ? 1 : 0, Loader->IsHandleActive(LoaderHandles[1]) ? 1 : 0);
+		UE_LOG(LogLoadingFXProto, Display, TEXT("[Callbacks] finished: icon requests=%d (expect 0)"), IconSubsystem->GetRequestCount());
+		if (bQuitWhenDone)
+		{
+			FPlatformMisc::RequestExit(false, TEXT("[Callbacks]"));
 		}
 	} });
 

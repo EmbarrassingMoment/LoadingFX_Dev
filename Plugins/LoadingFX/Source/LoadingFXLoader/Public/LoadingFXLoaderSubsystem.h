@@ -187,6 +187,9 @@ public:
 	void DumpLoads() const;
 
 private:
+	/** Cancel on the action may come from inside the load call, so it takes its handle through StartAsyncLoad. */
+	friend class ULoadingFXLoadAssetsAsyncAction;
+
 	struct FLoad
 	{
 		int32 Id = 0;
@@ -213,6 +216,19 @@ private:
 
 	/** Checks what every load needs (game thread, an initialized subsystem, an owner that is not being destroyed). */
 	bool CanStartLoad(const TCHAR* Context, FName Reason, const UObject* Owner) const;
+	/**
+	 * LoadAssetsAsync, writing the handle to OutHandle before OnLoadStartedNative fires, so that whoever holds OutHandle
+	 * can release the load from there on (from the loading icon's show event, for example), not only once the call returns.
+	 */
+	void StartAsyncLoad(
+		FLoadingFXLoadHandle& OutHandle,
+		const TArray<FSoftObjectPath>& Paths,
+		FName Reason,
+		UObject* Owner,
+		bool bShowLoadingIcon,
+		FLoadingFXLoadCompleted&& OnCompleted,
+		FLoadingFXLoadProgressChanged&& OnProgressChanged,
+		FLoadingFXLoadCanceled&& OnCanceled);
 	FLoad& AddLoad(const TArray<FSoftObjectPath>& Paths, FName Reason, UObject* Owner, bool bSync, bool bShowLoadingIcon);
 	FLoad* FindLoad(int32 Id);
 	const FLoad* FindLoad(int32 Id) const;
@@ -243,6 +259,8 @@ private:
 	bool TickDeferredCallbacks(float DeltaTime);
 
 	bool ReleaseInternal(int32 Id, const TCHAR* Context);
+	/** Releases those of Ids that are still active when their turn comes. */
+	void ReleaseActiveLoads(TConstArrayView<int32> Ids, const TCHAR* Context);
 	bool TickOwnerWatch(float DeltaTime);
 
 	/** Separate from the AssetManager's, so this subsystem's handles are its own. */
