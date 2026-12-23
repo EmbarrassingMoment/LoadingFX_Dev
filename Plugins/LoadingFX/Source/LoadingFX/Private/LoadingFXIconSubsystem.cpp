@@ -201,7 +201,7 @@ void ULoadingFXIconSubsystem::Deinitialize()
 	{
 		UE_LOG(LogLoadingFX, Log, TEXT("Loading icon subsystem shut down inside blocking section '%s'."), *BlockingSectionReason.ToString());
 		BlockingSectionDepth = 0;
-		bBlockingSectionPlaysMovie = false;
+		BlockingSectionMovieDepth = 0;
 		FCoreDelegates::OnEndFrame.Remove(BlockingSectionEndFrameHandle);
 		BlockingSectionEndFrameHandle.Reset();
 	}
@@ -852,15 +852,21 @@ void ULoadingFXIconSubsystem::BeginBlockingSection(FName Reason)
 	{
 		return;
 	}
-	if (BlockingSectionDepth++ > 0)
+	const double StartSeconds = FPlatformTime::Seconds();
+	if (++BlockingSectionDepth == 1)
+	{
+		BlockingSectionReason = Reason;
+		BlockingSectionEndFrameHandle = FCoreDelegates::OnEndFrame.AddUObject(this, &ThisClass::HandleEndFrameInBlockingSection);
+	}
+	else
 	{
 		UE_LOG(LogLoadingFX, Verbose, TEXT("BeginBlockingSection '%s': nested in '%s' (depth %d)."), *Reason.ToString(), *BlockingSectionReason.ToString(), BlockingSectionDepth);
+	}
+	if (BlockingSectionMovieDepth > 0)
+	{
+		// A section around this one started MoviePlayer, which covers this one too.
 		return;
 	}
-	BlockingSectionReason = Reason;
-	BlockingSectionStartSeconds = FPlatformTime::Seconds();
-	bBlockingSectionPlaysMovie = false;
-	BlockingSectionEndFrameHandle = FCoreDelegates::OnEndFrame.AddUObject(this, &ThisClass::HandleEndFrameInBlockingSection);
 
 	if (!IsIconVisible() && !PendingShowTickerHandle.IsValid())
 	{
@@ -896,13 +902,16 @@ void ULoadingFXIconSubsystem::BeginBlockingSection(FName Reason)
 		return;
 	}
 
-	bBlockingSectionPlaysMovie = MoviePlayer->PlayMovie();
-	if (!bBlockingSectionPlaysMovie)
+	if (!MoviePlayer->PlayMovie())
 	{
 		// Do not leave the screen set up for the next map load.
 		MoviePlayer->SetupLoadingScreen(FLoadingScreenAttributes());
 		UE_LOG(LogLoadingFX, Warning, TEXT("BeginBlockingSection '%s': MoviePlayer did not start, so the loading icon freezes for this section."), *Reason.ToString());
+		return;
 	}
+	BlockingSectionMovieDepth = BlockingSectionDepth;
+	BlockingSectionMovieReason = Reason;
+	BlockingSectionMovieStartSeconds = StartSeconds;
 }
 
 void ULoadingFXIconSubsystem::EndBlockingSection()
@@ -916,16 +925,18 @@ void ULoadingFXIconSubsystem::EndBlockingSection()
 		UE_LOG(LogLoadingFX, Warning, TEXT("EndBlockingSection without a matching BeginBlockingSection."));
 		return;
 	}
-	if (--BlockingSectionDepth > 0)
+	// Greater when HandleEndFrameInBlockingSection ends every open section at once and an inner one started MoviePlayer.
+	const bool bStopsMovie = BlockingSectionMovieDepth >= BlockingSectionDepth;
+	if (--BlockingSectionDepth == 0)
 	{
-		return;
+		FCoreDelegates::OnEndFrame.Remove(BlockingSectionEndFrameHandle);
+		BlockingSectionEndFrameHandle.Reset();
+		BlockingSectionReason = NAME_None;
 	}
-	FCoreDelegates::OnEndFrame.Remove(BlockingSectionEndFrameHandle);
-	BlockingSectionEndFrameHandle.Reset();
 
-	if (bBlockingSectionPlaysMovie)
+	if (bStopsMovie)
 	{
-		bBlockingSectionPlaysMovie = false;
+		BlockingSectionMovieDepth = 0;
 		if (IGameMoviePlayer* MoviePlayer = GetMoviePlayer())
 		{
 			// Still playing, unless the engine loop stopped it already (a section left open until the end of its frame).
@@ -938,17 +949,17 @@ void ULoadingFXIconSubsystem::EndBlockingSection()
 			LoadingFXIconPrivate::ReturnToGameViewport(FocusBefore);
 		}
 		UE_LOG(LogLoadingFX, Log, TEXT("Blocking section '%s' ended after %.2fs: MoviePlayer stopped."),
-			*BlockingSectionReason.ToString(), FPlatformTime::Seconds() - BlockingSectionStartSeconds);
+			*BlockingSectionMovieReason.ToString(), FPlatformTime::Seconds() - BlockingSectionMovieStartSeconds);
 	}
-	BlockingSectionReason = NAME_None;
 }
 
 void ULoadingFXIconSubsystem::HandleEndFrameInBlockingSection()
 {
 	// Work that blocks the game thread is over by the end of the frame, so a section still open here was never ended: a
-	// Blueprint path that skips End Blocking Section, or a Delay before it. Left open, it would make every later section a
-	// nested one that takes nothing over. MoviePlayer started in the engine tick has already stopped (the engine loop
-	// waits for it right after the tick); started later in the frame, it is still playing and stops here.
+	// Blueprint path that skips End Blocking Section, or a Delay before it. Left open after starting MoviePlayer, it would
+	// count as covering every later section, so that none of them took over. MoviePlayer started in the engine tick has
+	// already stopped (the engine loop waits for it right after the tick); started later in the frame, it is still playing
+	// and stops here.
 	UE_LOG(LogLoadingFX, Warning, TEXT("Blocking section '%s' was not ended in the frame it began (depth %d): ending it now. Call EndBlockingSection in the same frame, right after the blocking work."),
 		*BlockingSectionReason.ToString(), BlockingSectionDepth);
 	BlockingSectionDepth = 1;

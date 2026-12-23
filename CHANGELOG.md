@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [Unreleased]
+
+### Fixed
+
+- An *On Completed* (or C++ `OnCompleted`) that started another load with nothing to load (no assets, or only unset entries) got the next completion in the same frame, so a chain of such loads never let the frame end and the game froze. With `s.StreamableDelegateDelayFrames` at 0 the same happened for assets already in memory. A completion set off by another one now comes on a later frame.
+- *Cancel* on the action that *Load Assets Async* returns did nothing when called while the node was still running, as from an `OnVisibilityChanged` event with `IconShowDelay` at 0 and *Show Loading Icon*: the load went on, the icon stayed until it ended, and *On Canceled* never fired. The load is now canceled at once, and *On Canceled* fires on a later tick, after the node has returned.
+- *Release All Loaded Assets*, and the release of loads whose owner was destroyed, logged a warning about a handle released twice when the *On Canceled* of one load released another one that was about to be released too.
+- A sync load with *Show Loading Icon* (or a blocking section with the icon requested) inside a blocking section that had begun without the icon froze the screen instead of showing the loading screen. The first section that finds the icon requested now starts it, and the end of that section stops it.
+
 ## [1.2.0] - 2026-12-18
 
 ### Added

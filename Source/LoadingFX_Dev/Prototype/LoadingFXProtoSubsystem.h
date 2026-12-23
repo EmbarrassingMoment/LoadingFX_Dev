@@ -14,6 +14,7 @@ class SLoadingFXProtoOverlay;
 struct FLoadingFXProtoIconFrameProbe;
 class SWidget;
 class UWidget;
+class ULoadingFXLoadAssetsAsyncAction;
 class UMaterialInterface;
 
 /** Which bundled materials LFXProto.Showcase draws. */
@@ -77,12 +78,17 @@ enum class ELoadingFXProtoShowcaseSet : uint8
  *                                 frame), the next section taking over again, a nested sync load, Begin / End inside a
  *                                 button's OnClicked (Slate input routing) and on a mouse press from the Windows message queue,
  *                                 and inside the Slate tick (a widget's Tick, a sync load there, a post tick callback), where a
- *                                 section must not take over. The OnClicked case also checks that the button keeps the focus.
+ *                                 section must not take over. The OnClicked case also checks that the button keeps the focus,
+ *                                 and the last case that a sync load with the icon takes over inside a section begun without it.
  *   LFXProto.RemoveAllWidgets [quit]  Check that the loading icon comes back after the Remove All Widgets node clears the
  *                                 viewport while the icon is shown, and that it still hides and shows afterwards.
  *   LFXProto.Handles [quit]       Check that Release leaves alone a new handle that a callback it sets off stores in the
  *                                 variable being released (issue #33): the icon's hide event acquiring again, and a load's
  *                                 OnCanceled loading again. Then an ordinary release of each still invalidates the variable.
+ *   LFXProto.LoaderCallbacks [quit]  Check what the loader's callbacks may do: an OnCompleted that starts another load with
+ *                                 nothing to load lets the frame end, Cancel on the Load Assets Async action from the icon's
+ *                                 show event inside the node cancels the load, and an OnCanceled that releases another load
+ *                                 which the same ReleaseAll or owner check is about to release causes no warning.
  *   LFXProto.EventOrder [quit]    Check that the icon's visibility events reach every listener, native and Blueprint, in the
  *                                 order they happened when a native listener hides the icon on the show event (issue #34) or
  *                                 shows it again on the hide event, or a Blueprint listener hides it on the show event; that a
@@ -122,6 +128,7 @@ public:
 	void RunBlockingSectionTest(bool bQuitWhenDone);
 	void RunRemoveAllWidgetsTest(bool bQuitWhenDone);
 	void RunHandlesTest(bool bQuitWhenDone);
+	void RunLoaderCallbacksTest(bool bQuitWhenDone);
 	void RunEventOrderTest(bool bQuitWhenDone);
 
 	/** LFXProto.EventOrder: records the Blueprint visibility event (a dynamic delegate, so it needs a UFUNCTION). */
@@ -179,6 +186,11 @@ private:
 	void ReportLoaderState(const TCHAR* Step, const FLoadingFXLoadHandle& Handle, const FString& Expect) const;
 	void HandleLoaderLoadStarted(const FLoadingFXLoadInfo& Info);
 	void HandleLoaderLoadEnded(const FLoadingFXLoadInfo& Info);
+
+	/** LFXProto.LoaderCallbacks: loads Paths again from each OnCompleted, up to a cap, counting the completions of each frame. */
+	void LoadInChain(const TArray<FSoftObjectPath>& Paths);
+	/** LFXProto.LoaderCallbacks: two loads owned by Owner (may be null) in flight, the first one's OnCanceled releasing the second. */
+	void StartLoadsReleasingEachOther(UObject* Owner);
 
 	/** LFXProto.BlockingSection: starts a case (times and frames in its reports count from now). */
 	void StartSectionCase(const FString& Description);
@@ -259,6 +271,15 @@ private:
 	/** LFXProto.Handles: the variables passed to Release, which its callbacks store new handles in. */
 	FLoadingFXIconHandle HandlesTestIconHandle;
 	FLoadingFXLoadHandle HandlesTestLoadHandle;
+
+	/** LFXProto.LoaderCallbacks: the chain's completions, in all and in one frame, and the action being canceled. */
+	bool bLoadChainRunning = false;
+	int32 LoadChainCount = 0;
+	int32 LoadChainFrameCount = 0;
+	int32 LoadChainMaxPerFrame = 0;
+	uint64 LoadChainFrame = 0;
+	UPROPERTY(Transient)
+	TObjectPtr<ULoadingFXLoadAssetsAsyncAction> CallbackTestAction;
 
 	/** LFXProto.EventOrder: the events each recorder got in the current case, and the request the hide listener made. */
 	FString EventOrderNative;

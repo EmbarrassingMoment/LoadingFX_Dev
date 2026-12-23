@@ -205,7 +205,7 @@ If you block the game thread with your own work (a *Load Asset Blocking* node, a
 
 `BeginBlockingSection` / `EndBlockingSection` are the manual form; the scope cannot miss the end.
 
-The section takes over MoviePlayer only while the icon is requested (acquire it first) and no other loading screen is up, and does nothing where MoviePlayer is unavailable (editor, PIE, `-NoLoadingScreen`). Once it takes over, the screen turns to the loading screen color at once, even for very short work. Sections nest, and only the outermost one starts and stops MoviePlayer.
+The section takes over MoviePlayer only while the icon is requested (acquire it first) and no other loading screen is up, and does nothing where MoviePlayer is unavailable (editor, PIE, `-NoLoadingScreen`). Once it takes over, the screen turns to the loading screen color at once, even for very short work. Sections nest: the first one that finds the icon requested starts MoviePlayer, and the end of that section stops it.
 
 ## Try it: the samples
 

@@ -82,6 +82,9 @@ private:
 	bool bHasOwner = false;
 	bool bShowLoadingIcon = false;
 
+	/** Set from the start of the load on, before the loader's call returns. */
 	FLoadingFXLoadHandle Handle;
 	float LastProgress = 0.0f;
+	/** True between a Cancel that released the load and HandleCanceled. */
+	bool bWaitingForCanceled = false;
 };

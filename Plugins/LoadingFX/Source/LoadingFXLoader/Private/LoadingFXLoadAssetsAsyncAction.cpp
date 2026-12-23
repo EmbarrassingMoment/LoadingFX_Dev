@@ -47,7 +47,8 @@ void ULoadingFXLoadAssetsAsyncAction::Activate()
 		return;
 	}
 
-	Handle = Subsystem->LoadAssetsAsync(Paths, Reason, OwnerObject, bShowLoadingIcon,
+	// Not LoadAssetsAsync: Handle has to be set before the call returns, for a Cancel inside it.
+	Subsystem->StartAsyncLoad(Handle, Paths, Reason, OwnerObject, bShowLoadingIcon,
 		FLoadingFXLoadCompleted::CreateUObject(this, &ThisClass::HandleCompleted),
 		FLoadingFXLoadProgressChanged::CreateUObject(this, &ThisClass::HandleProgressChanged),
 		FLoadingFXLoadCanceled::CreateUObject(this, &ThisClass::HandleCanceled));
@@ -68,8 +69,15 @@ void ULoadingFXLoadAssetsAsyncAction::Cancel()
 		ULoadingFXLoaderSubsystem* Subsystem = GetLoaderSubsystem();
 		if (Subsystem && Subsystem->IsLoadInProgress(Handle))
 		{
+			bWaitingForCanceled = true;
 			FLoadingFXLoadHandle HandleToRelease = Handle;
 			Subsystem->Release(HandleToRelease);
+		}
+		if (bWaitingForCanceled)
+		{
+			// Canceled inside Activate (from the loading icon's show event, for example): the loader calls HandleCanceled on
+			// the next tick, which finishes this action. Finished now, it could be garbage collected before On Canceled.
+			return;
 		}
 	}
 
@@ -105,6 +113,7 @@ void ULoadingFXLoadAssetsAsyncAction::HandleCompleted(FLoadingFXLoadHandle InHan
 
 void ULoadingFXLoadAssetsAsyncAction::HandleCanceled(FLoadingFXLoadHandle InHandle)
 {
+	bWaitingForCanceled = false;
 	if (ShouldBroadcastDelegates())
 	{
 		OnCanceled.Broadcast(InHandle, LastProgress, TArray<UObject*>(), TArray<UClass*>());
