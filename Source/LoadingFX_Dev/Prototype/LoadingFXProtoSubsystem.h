@@ -78,8 +78,9 @@ enum class ELoadingFXProtoShowcaseSet : uint8
  *                                 frame), the next section taking over again, a nested sync load, Begin / End inside a
  *                                 button's OnClicked (Slate input routing) and on a mouse press from the Windows message queue,
  *                                 and inside the Slate tick (a widget's Tick, a sync load there, a post tick callback), where a
- *                                 section must not take over. The OnClicked case also checks that the button keeps the focus,
- *                                 and the last case that a sync load with the icon takes over inside a section begun without it.
+ *                                 section must not take over. The OnClicked case also checks that the button keeps the focus.
+ *                                 The last two cases check nested sections where the outer one began without the icon: a sync
+ *                                 load with the icon takes over inside it, and sections left open are ended with one warning.
  *   LFXProto.RemoveAllWidgets [quit]  Check that the loading icon comes back after the Remove All Widgets node clears the
  *                                 viewport while the icon is shown, and that it still hides and shows afterwards.
  *   LFXProto.Handles [quit]       Check that Release leaves alone a new handle that a callback it sets off stores in the
